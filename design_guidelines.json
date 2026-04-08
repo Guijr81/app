@@ -1,0 +1,96 @@
+{
+  "theme": "dark",
+  "archetype": "4 (Swiss & High-Contrast) / 5 (Jewel & Luxury) Blend - 'Abyssal Blue'",
+  "colors": {
+    "background": "#050B14",
+    "surface": "#0A172A",
+    "surface_elevated": "#13293D",
+    "primary": "#48CAE4",
+    "secondary": "#023E8A",
+    "accent": "#00B4D8",
+    "text_primary": "#F8FAFC",
+    "text_secondary": "#94A3B8",
+    "border": "#1E293B",
+    "status": {
+      "up": "#10B981",
+      "down": "#F43F5E"
+    }
+  },
+  "typography": {
+    "fonts": {
+      "heading": "Chivo",
+      "body": "Work Sans",
+      "mono": "JetBrains Mono"
+    },
+    "scales": {
+      "h1": "text-4xl tracking-tight font-black",
+      "h2": "text-2xl tracking-tight font-bold",
+      "body": "text-sm",
+      "data": "text-base font-mono",
+      "data_large": "text-3xl font-mono font-bold tracking-tighter"
+    }
+  },
+  "layout": {
+    "style": "Control Room Grid",
+    "container": "h-screen flex flex-col bg-[#050B14] overflow-hidden text-slate-50",
+    "header": "h-16 border-b border-[#1E293B] flex items-center justify-between px-6 bg-[#0A172A]/80 backdrop-blur-md z-50",
+    "sub_header": "h-12 border-b border-[#1E293B] flex items-center gap-6 px-6 overflow-x-auto bg-[#050B14]",
+    "main_grid": "flex-1 grid grid-cols-1 md:grid-cols-12 gap-4 p-4 overflow-hidden",
+    "columns": {
+      "left": "col-span-1 md:col-span-3 h-full overflow-y-auto border border-[#1E293B] rounded-none bg-[#0A172A]/50",
+      "middle": "col-span-1 md:col-span-6 h-full flex flex-col border border-[#1E293B] rounded-none bg-[#0A172A]/50 p-4 relative",
+      "right": "col-span-1 md:col-span-3 h-full flex flex-col gap-4 overflow-y-auto"
+    }
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-[#023E8A] hover:bg-[#00B4D8] text-white transition-colors rounded-none border border-[#48CAE4]/30 font-medium px-4 py-2",
+      "buy": "bg-[#10B981]/10 text-[#10B981] hover:bg-[#10B981] hover:text-white border border-[#10B981]/50 transition-all font-bold uppercase tracking-wider py-4 w-full rounded-none",
+      "sell": "bg-[#F43F5E]/10 text-[#F43F5E] hover:bg-[#F43F5E] hover:text-white border border-[#F43F5E]/50 transition-all font-bold uppercase tracking-wider py-4 w-full rounded-none",
+      "day_trade_up": "bg-[#10B981] text-black hover:bg-[#059669] transition-colors font-bold uppercase py-3 w-full rounded-none flex items-center justify-center gap-2",
+      "day_trade_down": "bg-[#F43F5E] text-white hover:bg-[#E11D48] transition-colors font-bold uppercase py-3 w-full rounded-none flex items-center justify-center gap-2",
+      "history_toggle": "text-xs font-mono px-3 py-1 border border-[#1E293B] hover:bg-[#023E8A] hover:text-white rounded-none text-slate-400 data-[state=active]:bg-[#023E8A] data-[state=active]:text-white data-[state=active]:border-[#48CAE4] transition-all"
+    },
+    "cards": "flat solid backgrounds, 1px subtle blue borders, no shadows, zero border-radius (sharp corners). Focus on data density.",
+    "modals": "backdrop-blur-xl bg-[#0A172A]/95 border border-[#48CAE4]/40 shadow-[0_0_40px_rgba(0,180,216,0.15)] rounded-none p-6",
+    "inputs": "bg-[#050B14] border border-[#1E293B] text-white focus:border-[#48CAE4] focus:ring-1 focus:ring-[#48CAE4] rounded-none px-3 py-2 w-full",
+    "tabs": "flex space-x-1 border-b border-[#1E293B] text-sm text-slate-400 font-medium. Active state: text-[#48CAE4] border-b-2 border-[#48CAE4]"
+  },
+  "visual_enhancers": {
+    "glassmorphism": "Used only for modals, popups, and the top sticky header to ensure data clarity on charts remains untouched.",
+    "borders": "Use a subtle glowing left-border (2px solid #48CAE4) for the active asset in the left column list to guide the user's eye.",
+    "accents": "Electric blue (#48CAE4) text highlights for interactive data points."
+  },
+  "app_specific_instructions": {
+    "logo": "Use CSS for the logo instead of an image. Example: `<div className='flex flex-col'><span className='text-transparent bg-clip-text bg-gradient-to-r from-[#48CAE4] to-[#023E8A] font-black text-3xl tracking-tighter leading-none'>TW</span><span className='text-[0.5rem] tracking-[0.2em] text-[#00B4D8] uppercase'>Trade Winner</span></div>`",
+    "slogan": "Domine o mercado em tempo real.",
+    "top_menu": "Must include: TW Logo, Virtual Balance Display, Deposit Button, Withdraw Button, User Profile/Login status.",
+    "category_menu": "Sub-header below main nav. Categories: Forex, Crypto, Moeda (Currency), Ações (Stocks), Index, Outro. Clicking these populates the left column with 50 specific assets.",
+    "left_column_asset_list": "Displays 50 assets based on category. Each row must show: Symbol, Name, Current Price, and 24h Change (colored Up/Down). Dense layout (py-2 px-3). Hover state: bg-[#13293D].",
+    "middle_column_dashboard": "Main Chart Area. Header: Asset Symbol, large current price (JetBrains Mono), 24h variation. Body: Recharts or Lightweight Charts representing the asset. Footer: The 6 history toggle buttons (5 anos, 1 ano, 6 meses, 1 mês, 1 semana, ao vivo). 'ao vivo' button must trigger 2-second interval updates via Finnhub API.",
+    "right_column_trading": "Contains execution panel. Section 1: Standard Trading (Buy/Sell) considering fractional rules for Crypto/Forex and unit/lot for others. Section 2: Day Trade (Subir/Descer buttons). Must show current virtual balance above the execution forms.",
+    "authentication": "Pages must use the auth_background image with a heavy dark overlay. Fields required: Nome, Usuário, CPF, E-mail, Senha. Include Google OAuth button.",
+    "modals_logic": "Saque (Withdraw): Single option (PIX). Depósito (Deposit): Options (Boleto, PIX, Cartão de Crédito, Transferência Bancária). Must use structured, styled Shadcn dialogs."
+  },
+  "media": {
+    "images": {
+      "auth_background": "https://images.pexels.com/photos/6918658/pexels-photo-6918658.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "avatar_placeholder": "https://images.unsplash.com/photo-1691239262060-601865609faf?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1MDV8MHwxfHNlYXJjaHwyfHxwcm9mZXNzaW9uYWwlMjB0cmFkZXIlMjBwb3J0cmFpdHxlbnwwfHx8fDE3NzU1OTM4ODJ8MA&ixlib=rb-4.1.0&q=85"
+    }
+  },
+  "testing": {
+    "attributes": [
+      "data-testid='login-form'",
+      "data-testid='deposit-button'",
+      "data-testid='withdraw-button'",
+      "data-testid='asset-category-tabs'",
+      "data-testid='asset-list-item'",
+      "data-testid='trade-buy-button'",
+      "data-testid='trade-sell-button'",
+      "data-testid='day-trade-up-button'",
+      "data-testid='day-trade-down-button'",
+      "data-testid='chart-timeframe-5y'",
+      "data-testid='chart-timeframe-live'"
+    ]
+  }
+}
