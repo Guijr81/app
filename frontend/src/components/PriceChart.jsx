@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { createChart, ColorType } from "lightweight-charts";
+import { createChart } from "lightweight-charts";
 
 const PriceChart = ({ candles, loading }) => {
   const chartContainerRef = useRef(null);
@@ -9,10 +9,10 @@ const PriceChart = ({ candles, loading }) => {
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
-    // Create chart
+    // Create chart with explicit locale settings
     const chart = createChart(chartContainerRef.current, {
       layout: {
-        background: { type: ColorType.Solid, color: "transparent" },
+        background: { color: "transparent" },
         textColor: "#94A3B8",
       },
       grid: {
@@ -45,6 +45,10 @@ const PriceChart = ({ candles, loading }) => {
         borderColor: "#1E293B",
         timeVisible: true,
         secondsVisible: false,
+      },
+      localization: {
+        locale: 'pt-BR',
+        dateFormat: 'dd/MM/yyyy',
       },
       handleScroll: {
         mouseWheel: true,
