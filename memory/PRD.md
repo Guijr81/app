@@ -1,0 +1,99 @@
+# Trade Winner - PRD (Product Requirements Document)
+
+## Visão Geral
+Trade Winner é uma plataforma de trading virtual com dashboard moderno para negociação de diversos tipos de ativos financeiros.
+
+## Data de Criação
+18 de Abril de 2026
+
+## Arquitetura
+- **Frontend**: React 19 + Tailwind CSS + Shadcn UI + Lightweight Charts
+- **Backend**: FastAPI + Python
+- **Banco de Dados**: Supabase (PostgreSQL)
+- **API de Mercado**: Finnhub API
+- **Autenticação**: JWT (JSON Web Tokens)
+
+## User Personas
+1. **Trader Iniciante**: Usuário que quer aprender sobre trading com saldo virtual
+2. **Trader Experiente**: Usuário que simula estratégias antes de aplicar em conta real
+3. **Day Trader**: Usuário focado em operações de curto prazo
+
+## Core Requirements (Implementados ✅)
+
+### Autenticação
+- ✅ Cadastro com Nome, Usuário, CPF, Email, Senha
+- ✅ Login com Email e Senha
+- ✅ CPF e Email únicos por usuário
+- ✅ Redirecionamento para cadastro quando credenciais não existem
+- ✅ Sessão persistente com JWT (7 dias)
+
+### Dashboard de Trading
+- ✅ Menu superior com saldo, botões de depósito/saque, perfil
+- ✅ Menu de categorias de ativos (5 categorias)
+- ✅ 3 colunas: Lista de ativos | Gráfico | Painel de trading
+- ✅ 50 ativos por categoria (250 ativos total)
+
+### Categorias de Ativos
+1. ✅ Forex (50 pares de moedas)
+2. ✅ Crypto (50 criptomoedas)
+3. ✅ Ações (50 ações)
+4. ✅ Index (50 índices)
+5. ✅ Commodities (50 commodities)
+
+### Gráfico de Preços
+- ✅ Candlestick chart com Lightweight Charts
+- ✅ 6 períodos históricos: 5 anos, 1 ano, 6 meses, 1 mês, 1 semana, ao vivo
+- ✅ Atualização em tempo real a cada 2 segundos no modo "ao vivo"
+- ✅ Dados de Abertura, Máxima, Mínima, Fechamento Anterior
+
+### Painel de Trading
+- ✅ Botões de Comprar e Vender
+- ✅ Botões de Day Trade: Subir e Descer
+- ✅ Suporte a frações para Forex e Crypto
+- ✅ Apenas unidades inteiras para Ações, Index, Commodities
+- ✅ Cálculo automático do valor total
+
+### Carteira Virtual
+- ✅ Depósito via: PIX, Boleto, Cartão de Crédito, Transferência Bancária
+- ✅ Saque via: PIX
+- ✅ Saldo inicial: R$ 10.000,00
+- ✅ Histórico de transações
+
+### Design
+- ✅ Tema escuro em tons de azul (azul real, azul petróleo, azul marinho, azul claro)
+- ✅ Logo TW com gradiente
+- ✅ Slogan: "Domine o mercado em tempo real."
+
+## O Que Foi Implementado
+- Sistema completo de autenticação (cadastro/login/logout)
+- Dashboard responsivo com 3 colunas
+- Integração com Finnhub API para dados de mercado
+- Integração com Supabase para persistência de dados
+- Gráfico de candlestick interativo
+- Sistema de trading virtual com portfolio
+- Modais de depósito e saque
+
+## Backlog (Features Futuras)
+
+### P0 - Alta Prioridade
+- [ ] Histórico de trades no dashboard
+- [ ] Visualização do portfolio atual
+
+### P1 - Média Prioridade
+- [ ] Alertas de preço
+- [ ] Stop Loss e Take Profit
+- [ ] Gráficos de indicadores técnicos (RSI, MACD, etc.)
+
+### P2 - Baixa Prioridade
+- [ ] Tema claro opcional
+- [ ] Notificações push
+- [ ] Ranking de traders
+- [ ] Integração com redes sociais
+
+## Credenciais de Teste
+- **Email**: trader@teste.com
+- **Senha**: trader123
+
+## URLs
+- **Frontend**: https://asset-trading-pro-1.preview.emergentagent.com
+- **API**: https://asset-trading-pro-1.preview.emergentagent.com/api
