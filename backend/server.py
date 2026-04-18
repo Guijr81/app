@@ -6,8 +6,8 @@ from supabase import create_client, Client
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from pydantic import BaseModel
+from typing import Dict, Any
 import uuid
 from datetime import datetime, timezone, timedelta
 import finnhub
@@ -18,24 +18,21 @@ import random
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# Supabase connection
+# ====================== CONFIGURATION ======================
+
 SUPABASE_URL = os.environ.get('SUPABASE_URL')
 SUPABASE_KEY = os.environ.get('SUPABASE_KEY')
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-
-# Finnhub client
 FINNHUB_API_KEY = os.environ.get('FINNHUB_API_KEY', '')
-finnhub_client = finnhub.Client(api_key=FINNHUB_API_KEY) if FINNHUB_API_KEY else None
-
-# JWT Config
 JWT_SECRET = os.environ.get('JWT_SECRET', 'tradewinner-secret-key-2024')
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24 * 7
 
-# Create the main app
-app = FastAPI(title="Trade Winner API")
+# Initialize clients
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+finnhub_client = finnhub.Client(api_key=FINNHUB_API_KEY) if FINNHUB_API_KEY else None
 
-# Create router with /api prefix
+# Create FastAPI app and router
+app = FastAPI(title="Trade Winner API")
 api_router = APIRouter(prefix="/api")
 
 # Configure logging
@@ -96,13 +93,18 @@ def decode_jwt_token(token: str) -> Dict[str, Any]:
     except JWTError:
         raise HTTPException(status_code=401, detail="Token inválido")
 
-async def get_current_user(request: Request) -> Dict[str, Any]:
+def extract_token_from_request(request: Request) -> str:
+    """Extract session token from cookies or Authorization header."""
     session_token = request.cookies.get("session_token")
-    
     if not session_token:
         auth_header = request.headers.get("Authorization")
         if auth_header and auth_header.startswith("Bearer "):
             session_token = auth_header.split(" ")[1]
+    return session_token
+
+async def get_current_user(request: Request) -> Dict[str, Any]:
+    """Get current authenticated user from request."""
+    session_token = extract_token_from_request(request)
     
     if not session_token:
         raise HTTPException(status_code=401, detail="Não autenticado")
@@ -120,28 +122,17 @@ async def get_current_user(request: Request) -> Dict[str, Any]:
     
     raise HTTPException(status_code=401, detail="Sessão inválida")
 
-# ====================== AUTH ROUTES ======================
+# ====================== USER VALIDATION HELPERS ======================
 
-@api_router.post("/auth/register", response_model=TokenResponse)
-async def register(user_data: UserCreate):
-    # Check if email exists
-    existing = supabase.table("users").select("*").eq("email", user_data.email).execute()
-    if existing.data and len(existing.data) > 0:
-        raise HTTPException(status_code=400, detail="Email já cadastrado")
-    
-    # Check if CPF exists
-    existing_cpf = supabase.table("users").select("*").eq("cpf", user_data.cpf).execute()
-    if existing_cpf.data and len(existing_cpf.data) > 0:
-        raise HTTPException(status_code=400, detail="CPF já cadastrado")
-    
-    # Check if username exists
-    existing_username = supabase.table("users").select("*").eq("username", user_data.username).execute()
-    if existing_username.data and len(existing_username.data) > 0:
-        raise HTTPException(status_code=400, detail="Usuário já existe")
-    
-    user_id = f"user_{uuid.uuid4().hex[:12]}"
-    
-    user_doc = {
+def check_user_exists(field: str, value: str, error_message: str):
+    """Check if a user with given field value exists."""
+    result = supabase.table("users").select("*").eq(field, value).execute()
+    if result.data and len(result.data) > 0:
+        raise HTTPException(status_code=400, detail=error_message)
+
+def create_user_document(user_data: UserCreate, user_id: str) -> Dict[str, Any]:
+    """Create a user document for database insertion."""
+    return {
         "user_id": user_id,
         "name": user_data.name,
         "username": user_data.username,
@@ -151,9 +142,22 @@ async def register(user_data: UserCreate):
         "balance": 10000.0,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
+
+# ====================== AUTH ROUTES ======================
+
+@api_router.post("/auth/register", response_model=TokenResponse)
+async def register(user_data: UserCreate):
+    # Validate unique fields
+    check_user_exists("email", user_data.email, "Email já cadastrado")
+    check_user_exists("cpf", user_data.cpf, "CPF já cadastrado")
+    check_user_exists("username", user_data.username, "Usuário já existe")
     
+    # Create user
+    user_id = f"user_{uuid.uuid4().hex[:12]}"
+    user_doc = create_user_document(user_data, user_id)
     supabase.table("users").insert(user_doc).execute()
     
+    # Generate token and response
     token = create_jwt_token(user_id, user_data.email)
     user_response = {k: v for k, v in user_doc.items() if k != "password_hash"}
     
@@ -184,7 +188,6 @@ async def login(credentials: UserLogin, response: Response):
     )
     
     user_response = {k: v for k, v in user.items() if k != "password_hash"}
-    
     return TokenResponse(token=token, user=user_response)
 
 @api_router.get("/auth/me")
@@ -196,7 +199,7 @@ async def logout(response: Response):
     response.delete_cookie(key="session_token", path="/")
     return {"message": "Logout realizado com sucesso"}
 
-# ====================== MARKET DATA ======================
+# ====================== MARKET DATA CONSTANTS ======================
 
 ASSET_LISTS = {
     "forex": [
@@ -260,45 +263,34 @@ ASSET_NAMES = {
     "HG=F": "Cobre", "PL=F": "Platina", "ZC=F": "Milho", "ZS=F": "Soja", "ZW=F": "Trigo",
 }
 
+BASE_PRICES = {
+    "BINANCE:BTCUSDT": 95000, "BINANCE:ETHUSDT": 3500, "BINANCE:BNBUSDT": 600,
+    "AAPL": 195, "MSFT": 420, "GOOGL": 175, "AMZN": 185, "NVDA": 140, "TSLA": 250,
+    "GC=F": 2050, "SI=F": 24, "CL=F": 75, "^GSPC": 5100, "^DJI": 39500,
+}
+
+RESOLUTION_CONFIG = {
+    "5Y": (365 * 5, 60),
+    "1Y": (365, 52),
+    "6M": (180, 26),
+    "1M": (30, 30),
+    "1W": (7, 84),
+}
+
+# ====================== MARKET DATA HELPERS ======================
+
 def get_asset_name(symbol: str) -> str:
+    """Get human-readable name for asset symbol."""
     if symbol in ASSET_NAMES:
         return ASSET_NAMES[symbol]
-    clean = symbol.replace("OANDA:", "").replace("BINANCE:", "").replace("_", "/").replace("USDT", "")
-    return clean
+    return symbol.replace("OANDA:", "").replace("BINANCE:", "").replace("_", "/").replace("USDT", "")
 
-@api_router.get("/market/assets/{category}")
-async def get_assets_by_category(category: str):
-    if category not in ASSET_LISTS:
-        raise HTTPException(status_code=400, detail=f"Categoria inválida: {category}")
-    
-    symbols = ASSET_LISTS[category]
-    assets = [{"symbol": s, "name": get_asset_name(s), "category": category} for s in symbols]
-    
-    return {"category": category, "assets": assets}
-
-@api_router.get("/market/quote/{symbol:path}")
-async def get_quote(symbol: str):
-    base_prices = {
-        "BINANCE:BTCUSDT": 95000, "BINANCE:ETHUSDT": 3500, "BINANCE:BNBUSDT": 600,
-        "AAPL": 195, "MSFT": 420, "GOOGL": 175, "AMZN": 185, "NVDA": 140, "TSLA": 250,
-        "GC=F": 2050, "SI=F": 24, "CL=F": 75, "^GSPC": 5100, "^DJI": 39500,
-    }
-    
-    base_price = base_prices.get(symbol, random.uniform(10, 500))
+def generate_mock_quote(symbol: str) -> Dict[str, Any]:
+    """Generate mock quote data for a symbol."""
+    base_price = BASE_PRICES.get(symbol, random.uniform(10, 500))
     variation = random.uniform(-0.03, 0.03)
     price = base_price * (1 + variation)
     change = price - base_price
-    
-    if finnhub_client:
-        try:
-            clean_symbol = symbol.replace("OANDA:", "").replace("BINANCE:", "").replace("_", "")
-            if not symbol.startswith("OANDA:") and not symbol.startswith("BINANCE:") and not symbol.startswith("^"):
-                quote = finnhub_client.quote(clean_symbol)
-                if quote and quote.get('c', 0) > 0:
-                    price = quote.get('c', price)
-                    change = price - quote.get('pc', price)
-        except Exception as e:
-            logger.warning(f"Finnhub error for {symbol}: {e}")
     
     return {
         "symbol": symbol,
@@ -314,60 +306,138 @@ async def get_quote(symbol: str):
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
-@api_router.get("/market/candles/{symbol:path}")
-async def get_candles(symbol: str, resolution: str = "D"):
+def generate_candle(base_price: float, timestamp: int) -> Dict[str, Any]:
+    """Generate a single candle data point."""
+    open_price = base_price + random.uniform(-base_price * 0.01, base_price * 0.01)
+    close_price = open_price + random.uniform(-base_price * 0.015, base_price * 0.015)
+    high_price = max(open_price, close_price) + random.uniform(0, base_price * 0.005)
+    low_price = min(open_price, close_price) - random.uniform(0, base_price * 0.005)
+    
+    return {
+        "time": timestamp,
+        "open": round(open_price, 2),
+        "high": round(high_price, 2),
+        "low": round(low_price, 2),
+        "close": round(close_price, 2),
+        "volume": random.randint(10000, 1000000)
+    }
+
+def generate_candles(symbol: str, resolution: str) -> list:
+    """Generate mock candle data for a symbol and resolution."""
     now = datetime.now(timezone.utc)
     
-    if resolution == "5Y":
-        from_dt = now - timedelta(days=365 * 5)
-        num_candles = 60
-    elif resolution == "1Y":
-        from_dt = now - timedelta(days=365)
-        num_candles = 52
-    elif resolution == "6M":
-        from_dt = now - timedelta(days=180)
-        num_candles = 26
-    elif resolution == "1M":
-        from_dt = now - timedelta(days=30)
-        num_candles = 30
-    elif resolution == "1W":
-        from_dt = now - timedelta(days=7)
-        num_candles = 84
-    else:
-        from_dt = now - timedelta(hours=12)
-        num_candles = 144
+    # Get resolution config or default
+    days, num_candles = RESOLUTION_CONFIG.get(resolution, (0.5, 144))
+    from_dt = now - timedelta(days=days) if days >= 1 else now - timedelta(hours=12)
     
-    base_prices = {
-        "BINANCE:BTCUSDT": 95000, "BINANCE:ETHUSDT": 3500, "AAPL": 195, "MSFT": 420,
-        "GC=F": 2050, "^GSPC": 5100,
-    }
-    
-    base_price = base_prices.get(symbol, random.uniform(50, 500))
-    candles = []
+    base_price = BASE_PRICES.get(symbol, random.uniform(50, 500))
     time_step = int((now - from_dt).total_seconds() / num_candles)
     
+    candles = []
     for i in range(num_candles):
         t = int(from_dt.timestamp()) + (i * time_step)
         trend = random.uniform(-0.02, 0.025)
         base_price = base_price * (1 + trend)
-        
-        o = base_price + random.uniform(-base_price * 0.01, base_price * 0.01)
-        c = o + random.uniform(-base_price * 0.015, base_price * 0.015)
-        h = max(o, c) + random.uniform(0, base_price * 0.005)
-        l = min(o, c) - random.uniform(0, base_price * 0.005)
-        
-        candles.append({
-            "time": t,
-            "open": round(o, 2),
-            "high": round(h, 2),
-            "low": round(l, 2),
-            "close": round(c, 2),
-            "volume": random.randint(10000, 1000000)
-        })
+        candles.append(generate_candle(base_price, t))
     
+    return candles
+
+# ====================== MARKET DATA ROUTES ======================
+
+@api_router.get("/market/assets/{category}")
+async def get_assets_by_category(category: str):
+    if category not in ASSET_LISTS:
+        raise HTTPException(status_code=400, detail=f"Categoria inválida: {category}")
+    
+    symbols = ASSET_LISTS[category]
+    assets = [{"symbol": s, "name": get_asset_name(s), "category": category} for s in symbols]
+    
+    return {"category": category, "assets": assets}
+
+@api_router.get("/market/quote/{symbol:path}")
+async def get_quote(symbol: str):
+    quote_data = generate_mock_quote(symbol)
+    
+    # Try to get real data from Finnhub for supported symbols
+    if finnhub_client and not symbol.startswith("OANDA:") and not symbol.startswith("BINANCE:") and not symbol.startswith("^"):
+        try:
+            clean_symbol = symbol.replace("_", "")
+            quote = finnhub_client.quote(clean_symbol)
+            if quote and quote.get('c', 0) > 0:
+                price = quote.get('c', quote_data["price"])
+                change = price - quote.get('pc', price)
+                quote_data.update({
+                    "price": round(price, 2),
+                    "change": round(change, 2),
+                    "changePercent": round((change / max(quote.get('pc', 1), 0.01)) * 100, 2),
+                })
+        except Exception as e:
+            logger.warning(f"Finnhub error for {symbol}: {e}")
+    
+    return quote_data
+
+@api_router.get("/market/candles/{symbol:path}")
+async def get_candles(symbol: str, resolution: str = "D"):
+    candles = generate_candles(symbol, resolution)
     return {"symbol": symbol, "candles": candles}
 
-# ====================== TRADING ======================
+# ====================== TRADING HELPERS ======================
+
+def create_trade_document(user_id: str, trade: TradeRequest, total_cost: float) -> Dict[str, Any]:
+    """Create a trade document for database insertion."""
+    return {
+        "trade_id": f"trade_{uuid.uuid4().hex[:12]}",
+        "user_id": user_id,
+        "symbol": trade.symbol,
+        "asset_type": trade.asset_type,
+        "quantity": trade.quantity,
+        "price": trade.price,
+        "total": total_cost,
+        "action": trade.action,
+        "status": "executed",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+
+def update_user_balance(user_id: str, new_balance: float):
+    """Update user's balance in database."""
+    supabase.table("users").update({"balance": new_balance}).eq("user_id", user_id).execute()
+
+def update_portfolio_buy(user_id: str, trade: TradeRequest):
+    """Update portfolio after a buy trade."""
+    existing = supabase.table("portfolio").select("*").eq("user_id", user_id).eq("symbol", trade.symbol).execute()
+    
+    if existing.data and len(existing.data) > 0:
+        pos = existing.data[0]
+        new_qty = pos["quantity"] + trade.quantity
+        new_avg = ((pos["quantity"] * pos["avg_price"]) + (trade.quantity * trade.price)) / new_qty
+        supabase.table("portfolio").update({"quantity": new_qty, "avg_price": new_avg}).eq("user_id", user_id).eq("symbol", trade.symbol).execute()
+    else:
+        supabase.table("portfolio").insert({
+            "position_id": f"pos_{uuid.uuid4().hex[:12]}",
+            "user_id": user_id,
+            "symbol": trade.symbol,
+            "asset_type": trade.asset_type,
+            "quantity": trade.quantity,
+            "avg_price": trade.price,
+            "created_at": datetime.now(timezone.utc).isoformat()
+        }).execute()
+
+def update_portfolio_sell(user_id: str, trade: TradeRequest):
+    """Update portfolio after a sell trade."""
+    existing = supabase.table("portfolio").select("*").eq("user_id", user_id).eq("symbol", trade.symbol).execute()
+    
+    if not existing.data or len(existing.data) == 0 or existing.data[0]["quantity"] < trade.quantity:
+        raise HTTPException(status_code=400, detail="Quantidade insuficiente para venda")
+    
+    pos = existing.data[0]
+    new_qty = pos["quantity"] - trade.quantity
+    
+    if new_qty <= 0:
+        supabase.table("portfolio").delete().eq("user_id", user_id).eq("symbol", trade.symbol).execute()
+    else:
+        supabase.table("portfolio").update({"quantity": new_qty}).eq("user_id", user_id).eq("symbol", trade.symbol).execute()
+
+# ====================== TRADING ROUTES ======================
 
 @api_router.post("/trade")
 async def execute_trade(trade: TradeRequest, user: Dict = Depends(get_current_user)):
@@ -380,72 +450,23 @@ async def execute_trade(trade: TradeRequest, user: Dict = Depends(get_current_us
             raise HTTPException(status_code=400, detail="Saldo insuficiente")
         
         new_balance = balance - total_cost
-        supabase.table("users").update({"balance": new_balance}).eq("user_id", user_id).execute()
+        update_user_balance(user_id, new_balance)
         
-        trade_doc = {
-            "trade_id": f"trade_{uuid.uuid4().hex[:12]}",
-            "user_id": user_id,
-            "symbol": trade.symbol,
-            "asset_type": trade.asset_type,
-            "quantity": trade.quantity,
-            "price": trade.price,
-            "total": total_cost,
-            "action": trade.action,
-            "status": "executed",
-            "created_at": datetime.now(timezone.utc).isoformat()
-        }
+        trade_doc = create_trade_document(user_id, trade, total_cost)
         supabase.table("trades").insert(trade_doc).execute()
         
-        # Update portfolio
-        existing = supabase.table("portfolio").select("*").eq("user_id", user_id).eq("symbol", trade.symbol).execute()
-        
-        if existing.data and len(existing.data) > 0:
-            pos = existing.data[0]
-            new_qty = pos["quantity"] + trade.quantity
-            new_avg = ((pos["quantity"] * pos["avg_price"]) + (trade.quantity * trade.price)) / new_qty
-            supabase.table("portfolio").update({"quantity": new_qty, "avg_price": new_avg}).eq("user_id", user_id).eq("symbol", trade.symbol).execute()
-        else:
-            supabase.table("portfolio").insert({
-                "position_id": f"pos_{uuid.uuid4().hex[:12]}",
-                "user_id": user_id,
-                "symbol": trade.symbol,
-                "asset_type": trade.asset_type,
-                "quantity": trade.quantity,
-                "avg_price": trade.price,
-                "created_at": datetime.now(timezone.utc).isoformat()
-            }).execute()
+        update_portfolio_buy(user_id, trade)
         
         return {"message": "Ordem executada com sucesso", "trade": trade_doc, "new_balance": new_balance}
     
     elif trade.action == "sell":
-        existing = supabase.table("portfolio").select("*").eq("user_id", user_id).eq("symbol", trade.symbol).execute()
-        
-        if not existing.data or len(existing.data) == 0 or existing.data[0]["quantity"] < trade.quantity:
-            raise HTTPException(status_code=400, detail="Quantidade insuficiente para venda")
+        update_portfolio_sell(user_id, trade)
         
         new_balance = balance + total_cost
-        supabase.table("users").update({"balance": new_balance}).eq("user_id", user_id).execute()
+        update_user_balance(user_id, new_balance)
         
-        trade_doc = {
-            "trade_id": f"trade_{uuid.uuid4().hex[:12]}",
-            "user_id": user_id,
-            "symbol": trade.symbol,
-            "asset_type": trade.asset_type,
-            "quantity": trade.quantity,
-            "price": trade.price,
-            "total": total_cost,
-            "action": "sell",
-            "status": "executed",
-            "created_at": datetime.now(timezone.utc).isoformat()
-        }
+        trade_doc = create_trade_document(user_id, trade, total_cost)
         supabase.table("trades").insert(trade_doc).execute()
-        
-        pos = existing.data[0]
-        new_qty = pos["quantity"] - trade.quantity
-        if new_qty <= 0:
-            supabase.table("portfolio").delete().eq("user_id", user_id).eq("symbol", trade.symbol).execute()
-        else:
-            supabase.table("portfolio").update({"quantity": new_qty}).eq("user_id", user_id).eq("symbol", trade.symbol).execute()
         
         return {"message": "Venda executada com sucesso", "trade": trade_doc, "new_balance": new_balance}
     
@@ -461,30 +482,35 @@ async def get_trades(user: Dict = Depends(get_current_user)):
     result = supabase.table("trades").select("*").eq("user_id", user["user_id"]).order("created_at", desc=True).limit(100).execute()
     return {"trades": result.data or []}
 
-# ====================== WALLET ======================
+# ====================== WALLET ROUTES ======================
+
+def create_transaction_document(user_id: str, type_: str, method: str, amount: float) -> Dict[str, Any]:
+    """Create a transaction document for database insertion."""
+    return {
+        "transaction_id": f"txn_{uuid.uuid4().hex[:12]}",
+        "user_id": user_id,
+        "type": type_,
+        "method": method,
+        "amount": amount,
+        "status": "completed",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
 
 @api_router.post("/wallet/deposit")
 async def deposit(request: DepositRequest, user: Dict = Depends(get_current_user)):
     if request.amount <= 0:
         raise HTTPException(status_code=400, detail="Valor deve ser positivo")
     
-    if request.method not in ["pix", "boleto", "credit_card", "bank_transfer"]:
+    valid_methods = ["pix", "boleto", "credit_card", "bank_transfer"]
+    if request.method not in valid_methods:
         raise HTTPException(status_code=400, detail="Método de depósito inválido")
     
     user_id = user["user_id"]
     new_balance = user.get("balance", 0) + request.amount
     
-    supabase.table("users").update({"balance": new_balance}).eq("user_id", user_id).execute()
+    update_user_balance(user_id, new_balance)
     
-    transaction_doc = {
-        "transaction_id": f"txn_{uuid.uuid4().hex[:12]}",
-        "user_id": user_id,
-        "type": "deposit",
-        "method": request.method,
-        "amount": request.amount,
-        "status": "completed",
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
+    transaction_doc = create_transaction_document(user_id, "deposit", request.method, request.amount)
     supabase.table("transactions").insert(transaction_doc).execute()
     
     return {"message": "Depósito realizado com sucesso", "new_balance": new_balance, "transaction": transaction_doc}
@@ -502,22 +528,14 @@ async def withdraw(request: WithdrawRequest, user: Dict = Depends(get_current_us
     
     new_balance = balance - request.amount
     
-    supabase.table("users").update({"balance": new_balance}).eq("user_id", user_id).execute()
+    update_user_balance(user_id, new_balance)
     
-    transaction_doc = {
-        "transaction_id": f"txn_{uuid.uuid4().hex[:12]}",
-        "user_id": user_id,
-        "type": "withdraw",
-        "method": "pix",
-        "amount": request.amount,
-        "status": "completed",
-        "created_at": datetime.now(timezone.utc).isoformat()
-    }
+    transaction_doc = create_transaction_document(user_id, "withdraw", "pix", request.amount)
     supabase.table("transactions").insert(transaction_doc).execute()
     
     return {"message": "Saque realizado com sucesso", "new_balance": new_balance, "transaction": transaction_doc}
 
-# ====================== HEALTH ======================
+# ====================== HEALTH ROUTES ======================
 
 @api_router.get("/")
 async def root():
@@ -527,7 +545,8 @@ async def root():
 async def health_check():
     return {"status": "healthy", "timestamp": datetime.now(timezone.utc).isoformat()}
 
-# Include router and middleware
+# ====================== APP SETUP ======================
+
 app.include_router(api_router)
 
 app.add_middleware(

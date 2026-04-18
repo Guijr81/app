@@ -1,10 +1,31 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../App";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { toast } from "sonner";
+
+// CPF formatter utility
+const formatCPF = (value) => {
+  const numbers = value.replace(/\D/g, "");
+  if (numbers.length <= 3) return numbers;
+  if (numbers.length <= 6) return `${numbers.slice(0, 3)}.${numbers.slice(3)}`;
+  if (numbers.length <= 9)
+    return `${numbers.slice(0, 3)}.${numbers.slice(3, 6)}.${numbers.slice(6)}`;
+  return `${numbers.slice(0, 3)}.${numbers.slice(3, 6)}.${numbers.slice(6, 9)}-${numbers.slice(9, 11)}`;
+};
+
+// Form validation
+const validateForm = (formData) => {
+  if (formData.password !== formData.confirmPassword) {
+    return { valid: false, error: "As senhas não coincidem" };
+  }
+  if (formData.password.length < 6) {
+    return { valid: false, error: "A senha deve ter pelo menos 6 caracteres" };
+  }
+  return { valid: true };
+};
 
 const RegisterPage = () => {
   const [formData, setFormData] = useState({
@@ -25,37 +46,20 @@ const RegisterPage = () => {
     return null;
   }
 
-  const formatCPF = (value) => {
-    const numbers = value.replace(/\D/g, "");
-    if (numbers.length <= 3) return numbers;
-    if (numbers.length <= 6) return `${numbers.slice(0, 3)}.${numbers.slice(3)}`;
-    if (numbers.length <= 9)
-      return `${numbers.slice(0, 3)}.${numbers.slice(3, 6)}.${numbers.slice(6)}`;
-    return `${numbers.slice(0, 3)}.${numbers.slice(3, 6)}.${numbers.slice(
-      6,
-      9
-    )}-${numbers.slice(9, 11)}`;
-  };
-
-  const handleChange = (e) => {
+  const handleChange = useCallback((e) => {
     const { name, value } = e.target;
-    if (name === "cpf") {
-      setFormData((prev) => ({ ...prev, cpf: formatCPF(value) }));
-    } else {
-      setFormData((prev) => ({ ...prev, [name]: value }));
-    }
-  };
+    setFormData((prev) => ({
+      ...prev,
+      [name]: name === "cpf" ? formatCPF(value) : value,
+    }));
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (formData.password !== formData.confirmPassword) {
-      toast.error("As senhas não coincidem");
-      return;
-    }
-
-    if (formData.password.length < 6) {
-      toast.error("A senha deve ter pelo menos 6 caracteres");
+    const validation = validateForm(formData);
+    if (!validation.valid) {
+      toast.error(validation.error);
       return;
     }
 
@@ -71,10 +75,9 @@ const RegisterPage = () => {
       });
       toast.success("Cadastro realizado com sucesso! Faça login para continuar.");
       navigate("/login");
-    } catch (error) {
+    } catch (err) {
       const message =
-        error.response?.data?.detail ||
-        "Erro ao fazer cadastro. Tente novamente.";
+        err.response?.data?.detail || "Erro ao fazer cadastro. Tente novamente.";
       toast.error(message);
     } finally {
       setLoading(false);
@@ -89,10 +92,8 @@ const RegisterPage = () => {
           "url('https://images.pexels.com/photos/6918658/pexels-photo-6918658.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940')",
       }}
     >
-      {/* Dark overlay */}
       <div className="absolute inset-0 bg-[#050B14]/90 backdrop-blur-sm"></div>
 
-      {/* Register Card */}
       <div
         className="relative z-10 w-full max-w-md mx-4 p-8 border border-[#48CAE4]/40 bg-[#0A172A]/95 backdrop-blur-xl"
         data-testid="register-form"

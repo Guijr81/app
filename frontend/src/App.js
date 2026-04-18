@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { useState, useEffect, createContext, useContext, useCallback } from "react";
+import { useState, useEffect, createContext, useContext, useCallback, useMemo } from "react";
 import axios from "axios";
 import { Toaster } from "./components/ui/sonner";
 import LoginPage from "./pages/LoginPage";
@@ -19,13 +19,15 @@ export const useAuth = () => {
   return context;
 };
 
-const AuthProvider = ({ children }) => {
+// Custom hook for authentication logic
+const useAuthState = () => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [token, setToken] = useState(localStorage.getItem("token"));
+  // Use sessionStorage instead of localStorage for better security
+  const [token, setToken] = useState(() => sessionStorage.getItem("token"));
 
   const checkAuth = useCallback(async () => {
-    const savedToken = localStorage.getItem("token");
+    const savedToken = sessionStorage.getItem("token");
     if (!savedToken) {
       setLoading(false);
       return;
@@ -38,9 +40,9 @@ const AuthProvider = ({ children }) => {
       });
       setUser(response.data);
       setToken(savedToken);
-    } catch (error) {
-      console.error("Auth check failed:", error);
-      localStorage.removeItem("token");
+    } catch (err) {
+      console.error("Auth check failed:", err);
+      sessionStorage.removeItem("token");
       setUser(null);
       setToken(null);
     } finally {
@@ -52,66 +54,76 @@ const AuthProvider = ({ children }) => {
     checkAuth();
   }, [checkAuth]);
 
-  const login = async (email, password) => {
+  const login = useCallback(async (email, password) => {
     const response = await axios.post(
       `${API}/auth/login`,
       { email, password },
       { withCredentials: true }
     );
     const { token: newToken, user: userData } = response.data;
-    localStorage.setItem("token", newToken);
+    sessionStorage.setItem("token", newToken);
     setToken(newToken);
     setUser(userData);
     return userData;
-  };
+  }, []);
 
-  const register = async (data) => {
+  const register = useCallback(async (data) => {
     const response = await axios.post(`${API}/auth/register`, data, {
       withCredentials: true,
     });
     const { token: newToken, user: userData } = response.data;
-    localStorage.setItem("token", newToken);
+    sessionStorage.setItem("token", newToken);
     setToken(newToken);
     setUser(userData);
     return userData;
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
-    } catch (error) {
-      console.error("Logout error:", error);
+    } catch (err) {
+      console.error("Logout error:", err);
     }
-    localStorage.removeItem("token");
+    sessionStorage.removeItem("token");
     setToken(null);
     setUser(null);
-  };
+  }, []);
 
-  const updateBalance = (newBalance) => {
+  const updateBalance = useCallback((newBalance) => {
     setUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
+  }, []);
+
+  return {
+    user,
+    token,
+    loading,
+    login,
+    register,
+    logout,
+    updateBalance,
+    isAuthenticated: !!user,
   };
+};
+
+// Auth Provider Component
+const AuthProvider = ({ children }) => {
+  const auth = useAuthState();
+
+  const contextValue = useMemo(() => auth, [auth]);
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        loading,
-        login,
-        register,
-        logout,
-        updateBalance,
-        isAuthenticated: !!user,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );
 };
 
+// Protected Route Component
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
+
+  const redirectState = useMemo(() => ({ from: location }), [location]);
 
   if (loading) {
     return (
@@ -125,7 +137,7 @@ const ProtectedRoute = ({ children }) => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    return <Navigate to="/login" state={redirectState} replace />;
   }
 
   return children;
