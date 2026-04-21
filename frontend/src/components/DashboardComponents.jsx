@@ -1,5 +1,6 @@
 import { Button } from "./ui/button";
 import { useNavigate } from "react-router-dom";
+import { DigitalClock } from "./DigitalClock";
 import {
   Wallet,
   LogOut,
@@ -43,6 +44,10 @@ export const DashboardHeader = ({
           <span className="text-[0.5rem] tracking-[0.2em] text-[#00B4D8] uppercase">
             Trade Winner
           </span>
+        </div>
+        {/* Clock placed next to the logo but pushed slightly toward the center */}
+        <div className="hidden md:flex pl-8 lg:pl-16">
+          <DigitalClock />
         </div>
       </div>
 

@@ -18,10 +18,12 @@ const BASE_PRICES = {
 
 const LIVE_UPDATE_INTERVAL_MS = 1000;
 const QUOTE_UPDATE_INTERVAL_MS = 2000;
+const REAL_PRICE_POLL_INTERVAL_MS = 3000;
 const MAX_PRICE_HISTORY_POINTS = 200;
 const INITIAL_HISTORY_POINTS = 60;
 const PRICE_VOLATILITY = 0.0003;
 const SMOOTH_VOLATILITY = 0.0002;
+const PRICE_CONVERGENCE_FACTOR = 0.15;
 
 // ====================== HOOKS ======================
 
@@ -254,14 +256,19 @@ export const useWallet = (token, onBalanceUpdate) => {
 // ====================== LIVE CHART HELPERS ======================
 
 /**
- * Generate smooth price movement
+ * Generate smooth price movement that gently converges toward a target price.
+ * When a real backend quote arrives, the chart gradually drifts toward it
+ * instead of jumping, which preserves the smooth IQ Option feel while still
+ * reflecting the real market.
  */
-const generateSmoothPrice = (basePrice, lastUpdateTime) => {
+const generateSmoothPrice = (currentPrice, targetPrice, lastUpdateTime) => {
   const now = Date.now();
   const timeDelta = (now - lastUpdateTime) / 1000;
-  const volatility = basePrice * SMOOTH_VOLATILITY;
-  const change = (Math.random() - 0.5) * volatility * Math.sqrt(timeDelta);
-  return basePrice + change;
+  const volatility = currentPrice * SMOOTH_VOLATILITY;
+  const noise = (Math.random() - 0.5) * volatility * Math.sqrt(timeDelta);
+  const anchor = targetPrice ?? currentPrice;
+  const drift = (anchor - currentPrice) * PRICE_CONVERGENCE_FACTOR;
+  return currentPrice + drift + noise;
 };
 
 /**
@@ -295,7 +302,7 @@ const getWebSocketUrl = (category) => {
 };
 
 /**
- * Hook for live chart data (WebSocket-based, IQ Option style)
+ * Hook for live chart data (WebSocket-based + real backend quote polling, IQ Option style)
  */
 export const useLiveChart = (symbol, category, isLive) => {
   const [liveData, setLiveData] = useState([]);
@@ -305,6 +312,7 @@ export const useLiveChart = (symbol, category, isLive) => {
   const priceHistoryRef = useRef([]);
   const lastUpdateRef = useRef(Date.now());
   const currentPriceRef = useRef(null);
+  const targetPriceRef = useRef(null);
 
   useEffect(() => {
     if (!isLive || !symbol) {
@@ -321,41 +329,71 @@ export const useLiveChart = (symbol, category, isLive) => {
       return;
     }
 
-    const basePrice = BASE_PRICES[symbol] || Math.random() * 500 + 50;
-    currentPriceRef.current = basePrice;
+    const fallbackPrice = BASE_PRICES[symbol] || Math.random() * 500 + 50;
+    let cancelled = false;
 
-    // Initialize with historical data
-    const history = initializePriceHistory(basePrice);
-    priceHistoryRef.current = history;
-    setLiveData(history);
-    setCurrentPrice(basePrice);
-    lastUpdateRef.current = Date.now();
+    // Helper to bootstrap chart with a given starting price
+    const bootstrapChart = (startPrice) => {
+      currentPriceRef.current = startPrice;
+      targetPriceRef.current = startPrice;
+      const history = initializePriceHistory(startPrice);
+      priceHistoryRef.current = history;
+      setLiveData(history);
+      setCurrentPrice(startPrice);
+      lastUpdateRef.current = Date.now();
+    };
+
+    // Bootstrap immediately with fallback so chart renders without delay
+    bootstrapChart(fallbackPrice);
+
+    // Then fetch the real price and re-bootstrap if very different (>2%)
+    const bootstrapWithRealPrice = async () => {
+      try {
+        const response = await axios.get(
+          `${API}/market/quote/${encodeURIComponent(symbol)}`
+        );
+        const realPrice = response.data?.price;
+        if (!cancelled && realPrice) {
+          targetPriceRef.current = realPrice;
+          const drift = Math.abs(realPrice - fallbackPrice) / fallbackPrice;
+          if (drift > 0.02) {
+            bootstrapChart(realPrice);
+          }
+        }
+      } catch (err) {
+        if (process.env.NODE_ENV === "development") {
+          console.warn("Initial quote fetch failed:", err?.message);
+        }
+      }
+    };
+    bootstrapWithRealPrice();
 
     // Add new price point
     const addPricePoint = (price) => {
       const now = Date.now();
       const newTime = Math.floor(now / 1000);
-      
+
       // Check for duplicate timestamps
       const existingTimes = new Set(
-        priceHistoryRef.current.map(p => Math.floor(p.time / 1000))
+        priceHistoryRef.current.map((p) => Math.floor(p.time / 1000))
       );
-      
+
       if (!existingTimes.has(newTime)) {
         const newPoint = { time: now, value: price };
         priceHistoryRef.current = [
           ...priceHistoryRef.current.slice(-MAX_PRICE_HISTORY_POINTS),
-          newPoint
+          newPoint,
         ];
         setLiveData([...priceHistoryRef.current]);
       }
       setCurrentPrice(price);
     };
 
-    // Smooth update interval
+    // Smooth update interval - gently converges to target (real) price
     const updateInterval = setInterval(() => {
       const newPrice = generateSmoothPrice(
         currentPriceRef.current,
+        targetPriceRef.current,
         lastUpdateRef.current
       );
       currentPriceRef.current = newPrice;
@@ -363,14 +401,32 @@ export const useLiveChart = (symbol, category, isLive) => {
       addPricePoint(newPrice);
     }, LIVE_UPDATE_INTERVAL_MS);
 
-    // Try WebSocket connection
+    // Poll real backend quote to anchor the chart on real market data
+    const pollRealQuote = async () => {
+      try {
+        const response = await axios.get(
+          `${API}/market/quote/${encodeURIComponent(symbol)}`
+        );
+        if (!cancelled && response.data?.price) {
+          targetPriceRef.current = response.data.price;
+        }
+      } catch (err) {
+        // Ignore transient errors - simulation keeps chart moving
+        if (process.env.NODE_ENV === "development") {
+          console.warn("Quote poll failed:", err?.message);
+        }
+      }
+    };
+    const quoteInterval = setInterval(pollRealQuote, REAL_PRICE_POLL_INTERVAL_MS);
+
+    // Try WebSocket connection (optional real-time feed)
     try {
       const wsUrl = getWebSocketUrl(category);
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (process.env.NODE_ENV === 'development') {
+        if (process.env.NODE_ENV === "development") {
           console.log("WebSocket connected:", wsUrl);
         }
         ws.send(JSON.stringify({ action: "subscribe", symbol }));
@@ -380,29 +436,30 @@ export const useLiveChart = (symbol, category, isLive) => {
         try {
           const data = JSON.parse(event.data);
           if (data.price && data.symbol === symbol) {
-            currentPriceRef.current = data.price;
+            targetPriceRef.current = data.price;
           }
         } catch (parseError) {
-          // Ignore parse errors from WebSocket
-          if (process.env.NODE_ENV === 'development') {
+          if (process.env.NODE_ENV === "development") {
             console.warn("WebSocket message parse error:", parseError);
           }
         }
       };
 
       ws.onerror = () => {
-        if (process.env.NODE_ENV === 'development') {
-          console.log("WebSocket not available, using simulation");
+        if (process.env.NODE_ENV === "development") {
+          console.log("WebSocket not available, using quote polling");
         }
       };
     } catch (wsError) {
-      if (process.env.NODE_ENV === 'development') {
+      if (process.env.NODE_ENV === "development") {
         console.warn("WebSocket connection failed:", wsError);
       }
     }
 
     return () => {
+      cancelled = true;
       clearInterval(updateInterval);
+      clearInterval(quoteInterval);
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;

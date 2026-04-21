@@ -182,7 +182,31 @@ export const LiveChart = ({ liveData, currentPrice }) => {
   useEffect(() => {
     if (!chartContainerRef.current || isInitializedRef.current) return;
 
-    const chart = createChart(chartContainerRef.current, CHART_CONFIG);
+    const chart = createChart(chartContainerRef.current, {
+      ...CHART_CONFIG,
+      timeScale: {
+        ...CHART_CONFIG.timeScale,
+        visible: true,
+        borderVisible: true,
+        borderColor: "#1E293B",
+        timeVisible: true,
+        secondsVisible: true,
+        rightOffset: 5,
+        barSpacing: 8,
+        fixLeftEdge: false,
+        fixRightEdge: false,
+      },
+      localization: {
+        locale: "pt-BR",
+        timeFormatter: (time) => {
+          const date = new Date(time * 1000);
+          const hh = String(date.getHours()).padStart(2, "0");
+          const mm = String(date.getMinutes()).padStart(2, "0");
+          const ss = String(date.getSeconds()).padStart(2, "0");
+          return `${hh}:${mm}:${ss}`;
+        },
+      },
+    });
     const areaSeries = chart.addAreaSeries(AREA_CONFIG);
 
     chartRef.current = chart;
