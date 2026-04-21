@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { useState, useEffect, createContext, useContext, useCallback, useMemo } from "react";
+import { useState, useEffect, createContext, useContext, useCallback, useMemo, useRef } from "react";
 import axios from "axios";
 import { Toaster } from "./components/ui/sonner";
 import LoginPage from "./pages/LoginPage";
@@ -7,8 +7,13 @@ import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import AcquiredAssetsPage from "./pages/AcquiredAssetsPage";
 
+// ====================== CONSTANTS ======================
+
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
+const SESSION_TOKEN_KEY = "token";
+
+// ====================== CONTEXT ======================
 
 export const AuthContext = createContext(null);
 
@@ -20,14 +25,23 @@ export const useAuth = () => {
   return context;
 };
 
-// Custom hook for authentication logic
+// ====================== AUTH HOOK ======================
+
+/**
+ * Custom hook for authentication state management
+ * Note: Uses sessionStorage for token storage. In production,
+ * consider using httpOnly cookies for enhanced security.
+ */
 const useAuthState = () => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [token, setToken] = useState(() => sessionStorage.getItem("token"));
+  const [token, setToken] = useState(() => sessionStorage.getItem(SESSION_TOKEN_KEY));
+  
+  // Use ref to track if auth check has been performed
+  const hasCheckedAuth = useRef(false);
 
   const checkAuth = useCallback(async () => {
-    const savedToken = sessionStorage.getItem("token");
+    const savedToken = sessionStorage.getItem(SESSION_TOKEN_KEY);
     if (!savedToken) {
       setLoading(false);
       return;
@@ -41,8 +55,10 @@ const useAuthState = () => {
       setUser(response.data);
       setToken(savedToken);
     } catch (err) {
-      console.error("Auth check failed:", err);
-      sessionStorage.removeItem("token");
+      if (process.env.NODE_ENV === 'development') {
+        console.error("Auth check failed:", err);
+      }
+      sessionStorage.removeItem(SESSION_TOKEN_KEY);
       setUser(null);
       setToken(null);
     } finally {
@@ -51,7 +67,10 @@ const useAuthState = () => {
   }, []);
 
   useEffect(() => {
-    checkAuth();
+    if (!hasCheckedAuth.current) {
+      hasCheckedAuth.current = true;
+      checkAuth();
+    }
   }, [checkAuth]);
 
   const login = useCallback(async (email, password) => {
@@ -61,7 +80,7 @@ const useAuthState = () => {
       { withCredentials: true }
     );
     const { token: newToken, user: userData } = response.data;
-    sessionStorage.setItem("token", newToken);
+    sessionStorage.setItem(SESSION_TOKEN_KEY, newToken);
     setToken(newToken);
     setUser(userData);
     return userData;
@@ -72,7 +91,7 @@ const useAuthState = () => {
       withCredentials: true,
     });
     const { token: newToken, user: userData } = response.data;
-    sessionStorage.setItem("token", newToken);
+    sessionStorage.setItem(SESSION_TOKEN_KEY, newToken);
     setToken(newToken);
     setUser(userData);
     return userData;
@@ -82,9 +101,11 @@ const useAuthState = () => {
     try {
       await axios.post(`${API}/auth/logout`, {}, { withCredentials: true });
     } catch (err) {
-      console.error("Logout error:", err);
+      if (process.env.NODE_ENV === 'development') {
+        console.error("Logout error:", err);
+      }
     }
-    sessionStorage.removeItem("token");
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
     setToken(null);
     setUser(null);
   }, []);
@@ -93,7 +114,7 @@ const useAuthState = () => {
     setUser((prev) => (prev ? { ...prev, balance: newBalance } : null));
   }, []);
 
-  return {
+  return useMemo(() => ({
     user,
     token,
     loading,
@@ -102,22 +123,27 @@ const useAuthState = () => {
     logout,
     updateBalance,
     isAuthenticated: !!user,
-  };
+  }), [user, token, loading, login, register, logout, updateBalance]);
 };
 
-// Auth Provider Component
+// ====================== COMPONENTS ======================
+
+/**
+ * Auth Provider Component
+ */
 const AuthProvider = ({ children }) => {
   const auth = useAuthState();
-  const contextValue = useMemo(() => auth, [auth]);
 
   return (
-    <AuthContext.Provider value={contextValue}>
+    <AuthContext.Provider value={auth}>
       {children}
     </AuthContext.Provider>
   );
 };
 
-// Protected Route Component
+/**
+ * Protected Route Component
+ */
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
@@ -141,6 +167,9 @@ const ProtectedRoute = ({ children }) => {
   return children;
 };
 
+/**
+ * Main App Component
+ */
 function App() {
   return (
     <BrowserRouter>

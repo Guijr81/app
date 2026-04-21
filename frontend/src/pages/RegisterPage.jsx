@@ -6,26 +6,42 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 
-// CPF formatter utility
+// ====================== CONSTANTS ======================
+
+const CPF_LENGTH = 11;
+const MIN_PASSWORD_LENGTH = 6;
+const HTTP_UNAUTHORIZED = 401;
+const REDIRECT_DELAY_MS = 1500;
+
+// ====================== HELPERS ======================
+
+/**
+ * Format CPF with dots and dash
+ */
 const formatCPF = (value) => {
   const numbers = value.replace(/\D/g, "");
   if (numbers.length <= 3) return numbers;
   if (numbers.length <= 6) return `${numbers.slice(0, 3)}.${numbers.slice(3)}`;
-  if (numbers.length <= 9)
+  if (numbers.length <= 9) {
     return `${numbers.slice(0, 3)}.${numbers.slice(3, 6)}.${numbers.slice(6)}`;
-  return `${numbers.slice(0, 3)}.${numbers.slice(3, 6)}.${numbers.slice(6, 9)}-${numbers.slice(9, 11)}`;
+  }
+  return `${numbers.slice(0, 3)}.${numbers.slice(3, 6)}.${numbers.slice(6, 9)}-${numbers.slice(9, CPF_LENGTH)}`;
 };
 
-// Form validation
+/**
+ * Validate registration form
+ */
 const validateForm = (formData) => {
   if (formData.password !== formData.confirmPassword) {
     return { valid: false, error: "As senhas não coincidem" };
   }
-  if (formData.password.length < 6) {
-    return { valid: false, error: "A senha deve ter pelo menos 6 caracteres" };
+  if (formData.password.length < MIN_PASSWORD_LENGTH) {
+    return { valid: false, error: `A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres` };
   }
   return { valid: true };
 };
+
+// ====================== COMPONENT ======================
 
 const RegisterPage = () => {
   const [formData, setFormData] = useState({
@@ -46,13 +62,13 @@ const RegisterPage = () => {
     return null;
   }
 
-  const handleChange = useCallback((e) => {
+  const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({
       ...prev,
       [name]: name === "cpf" ? formatCPF(value) : value,
     }));
-  }, []);
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();

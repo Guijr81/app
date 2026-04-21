@@ -3,60 +3,107 @@ import axios from "axios";
 import { API } from "../App";
 import { toast } from "sonner";
 
-// Hook for fetching assets by category
+// ====================== CONSTANTS ======================
+
+const BASE_PRICES = {
+  "BINANCE:BTCUSDT": 95000,
+  "BINANCE:ETHUSDT": 3500,
+  "BINANCE:BNBUSDT": 600,
+  "AAPL": 195,
+  "MSFT": 420,
+  "GOOGL": 175,
+  "GC=F": 2050,
+  "^GSPC": 5100,
+};
+
+const LIVE_UPDATE_INTERVAL_MS = 1000;
+const QUOTE_UPDATE_INTERVAL_MS = 2000;
+const MAX_PRICE_HISTORY_POINTS = 200;
+const INITIAL_HISTORY_POINTS = 60;
+const PRICE_VOLATILITY = 0.0003;
+const SMOOTH_VOLATILITY = 0.0002;
+
+// ====================== HOOKS ======================
+
+/**
+ * Hook for fetching assets by category
+ */
 export const useAssets = (category) => {
   const [assets, setAssets] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  const fetchAssets = useCallback(async () => {
-    if (!category) return;
-    
-    setLoading(true);
-    try {
-      const response = await axios.get(`${API}/market/assets/${category}`);
-      setAssets(response.data.assets);
-    } catch (err) {
-      console.error("Error fetching assets:", err);
-      toast.error("Erro ao carregar ativos");
-      setAssets([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [category]);
-
   useEffect(() => {
+    if (!category) return;
+
+    let isMounted = true;
+    
+    const fetchAssets = async () => {
+      setLoading(true);
+      try {
+        const response = await axios.get(`${API}/market/assets/${category}`);
+        if (isMounted) {
+          setAssets(response.data.assets);
+        }
+      } catch (err) {
+        if (isMounted) {
+          console.error("Error fetching assets:", err);
+          toast.error("Erro ao carregar ativos");
+          setAssets([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
     fetchAssets();
-  }, [fetchAssets]);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [category]);
 
   return { assets, loading };
 };
 
-// Hook for fetching quote data
+/**
+ * Hook for fetching quote data
+ */
 export const useQuote = (symbol, isLive = false) => {
   const [quote, setQuote] = useState(null);
   const intervalRef = useRef(null);
+  const symbolRef = useRef(symbol);
+
+  // Keep ref in sync
+  useEffect(() => {
+    symbolRef.current = symbol;
+  }, [symbol]);
 
   const fetchQuote = useCallback(async () => {
-    if (!symbol) return;
+    const currentSymbol = symbolRef.current;
+    if (!currentSymbol) return;
     
     try {
       const response = await axios.get(
-        `${API}/market/quote/${encodeURIComponent(symbol)}`
+        `${API}/market/quote/${encodeURIComponent(currentSymbol)}`
       );
       setQuote(response.data);
     } catch (err) {
       console.error("Error fetching quote:", err);
     }
-  }, [symbol]);
+  }, []);
 
   useEffect(() => {
-    fetchQuote();
-  }, [fetchQuote]);
+    if (symbol) {
+      fetchQuote();
+    }
+  }, [symbol, fetchQuote]);
 
-  // Live updates every 2 seconds
+  // Live updates
   useEffect(() => {
     if (isLive && symbol) {
-      intervalRef.current = setInterval(fetchQuote, 2000);
+      intervalRef.current = setInterval(fetchQuote, QUOTE_UPDATE_INTERVAL_MS);
     }
 
     return () => {
@@ -70,48 +117,70 @@ export const useQuote = (symbol, isLive = false) => {
   return { quote, refetch: fetchQuote };
 };
 
-// Hook for fetching candle data (non-live only)
+/**
+ * Hook for fetching candle data (non-live only)
+ */
 export const useCandles = (symbol, resolution, isLive = false) => {
   const [candles, setCandles] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  const fetchCandles = useCallback(async () => {
-    if (!symbol || isLive) return;
-    
-    setLoading(true);
-    try {
-      const response = await axios.get(
-        `${API}/market/candles/${encodeURIComponent(symbol)}?resolution=${resolution}`
-      );
-      setCandles(response.data.candles);
-    } catch (err) {
-      console.error("Error fetching candles:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [symbol, resolution, isLive]);
-
   useEffect(() => {
-    if (!isLive) {
-      fetchCandles();
+    if (!symbol || isLive) {
+      return;
     }
-  }, [fetchCandles, isLive]);
+
+    let isMounted = true;
+
+    const fetchCandles = async () => {
+      setLoading(true);
+      try {
+        const response = await axios.get(
+          `${API}/market/candles/${encodeURIComponent(symbol)}?resolution=${resolution}`
+        );
+        if (isMounted) {
+          setCandles(response.data.candles);
+        }
+      } catch (err) {
+        console.error("Error fetching candles:", err);
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchCandles();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [symbol, resolution, isLive]);
 
   return { candles, loading, setCandles };
 };
 
-// Hook for trading operations
+/**
+ * Hook for trading operations
+ */
 export const useTrading = (token, onBalanceUpdate) => {
   const [loading, setLoading] = useState(false);
+  const tokenRef = useRef(token);
+  const callbackRef = useRef(onBalanceUpdate);
+
+  // Keep refs in sync
+  useEffect(() => {
+    tokenRef.current = token;
+    callbackRef.current = onBalanceUpdate;
+  }, [token, onBalanceUpdate]);
 
   const executeTrade = useCallback(async (tradeData) => {
     setLoading(true);
     try {
       const response = await axios.post(`${API}/trade`, tradeData, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${tokenRef.current}` },
       });
       toast.success(response.data.message);
-      onBalanceUpdate?.(response.data.new_balance);
+      callbackRef.current?.(response.data.new_balance);
       return response.data;
     } catch (err) {
       const message = err.response?.data?.detail || "Erro ao executar ordem";
@@ -120,14 +189,24 @@ export const useTrading = (token, onBalanceUpdate) => {
     } finally {
       setLoading(false);
     }
-  }, [token, onBalanceUpdate]);
+  }, []);
 
   return { executeTrade, loading };
 };
 
-// Hook for wallet operations
+/**
+ * Hook for wallet operations
+ */
 export const useWallet = (token, onBalanceUpdate) => {
   const [loading, setLoading] = useState(false);
+  const tokenRef = useRef(token);
+  const callbackRef = useRef(onBalanceUpdate);
+
+  // Keep refs in sync
+  useEffect(() => {
+    tokenRef.current = token;
+    callbackRef.current = onBalanceUpdate;
+  }, [token, onBalanceUpdate]);
 
   const deposit = useCallback(async (method, amount) => {
     setLoading(true);
@@ -135,18 +214,19 @@ export const useWallet = (token, onBalanceUpdate) => {
       const response = await axios.post(
         `${API}/wallet/deposit`,
         { method, amount },
-        { headers: { Authorization: `Bearer ${token}` } }
+        { headers: { Authorization: `Bearer ${tokenRef.current}` } }
       );
       toast.success(response.data.message);
-      onBalanceUpdate?.(response.data.new_balance);
+      callbackRef.current?.(response.data.new_balance);
       return response.data;
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Erro ao depositar");
+      const message = err.response?.data?.detail || "Erro ao depositar";
+      toast.error(message);
       throw err;
     } finally {
       setLoading(false);
     }
-  }, [token, onBalanceUpdate]);
+  }, []);
 
   const withdraw = useCallback(async (amount) => {
     setLoading(true);
@@ -154,23 +234,69 @@ export const useWallet = (token, onBalanceUpdate) => {
       const response = await axios.post(
         `${API}/wallet/withdraw`,
         { method: "pix", amount },
-        { headers: { Authorization: `Bearer ${token}` } }
+        { headers: { Authorization: `Bearer ${tokenRef.current}` } }
       );
       toast.success(response.data.message);
-      onBalanceUpdate?.(response.data.new_balance);
+      callbackRef.current?.(response.data.new_balance);
       return response.data;
     } catch (err) {
-      toast.error(err.response?.data?.detail || "Erro ao sacar");
+      const message = err.response?.data?.detail || "Erro ao sacar";
+      toast.error(message);
       throw err;
     } finally {
       setLoading(false);
     }
-  }, [token, onBalanceUpdate]);
+  }, []);
 
   return { deposit, withdraw, loading };
 };
 
-// WebSocket hook for live chart data (IQ Option style)
+// ====================== LIVE CHART HELPERS ======================
+
+/**
+ * Generate smooth price movement
+ */
+const generateSmoothPrice = (basePrice, lastUpdateTime) => {
+  const now = Date.now();
+  const timeDelta = (now - lastUpdateTime) / 1000;
+  const volatility = basePrice * SMOOTH_VOLATILITY;
+  const change = (Math.random() - 0.5) * volatility * Math.sqrt(timeDelta);
+  return basePrice + change;
+};
+
+/**
+ * Initialize price history with smooth data
+ */
+const initializePriceHistory = (basePrice) => {
+  const history = [];
+  let price = basePrice;
+  const now = Date.now();
+  
+  for (let i = INITIAL_HISTORY_POINTS; i >= 0; i--) {
+    const time = now - (i * 1000);
+    const volatility = price * PRICE_VOLATILITY;
+    price = price + (Math.random() - 0.5) * volatility;
+    history.push({ time, value: price });
+  }
+  
+  return history;
+};
+
+/**
+ * Get WebSocket URL based on category
+ */
+const getWebSocketUrl = (category) => {
+  const urls = {
+    crypto: "wss://socket.massive.com/crypto",
+    forex: "wss://socket.massive.com/forex",
+    stocks: "wss://socket.massive.com/stocks",
+  };
+  return urls[category] || urls.stocks;
+};
+
+/**
+ * Hook for live chart data (WebSocket-based, IQ Option style)
+ */
 export const useLiveChart = (symbol, category, isLive) => {
   const [liveData, setLiveData] = useState([]);
   const [currentPrice, setCurrentPrice] = useState(null);
@@ -178,60 +304,7 @@ export const useLiveChart = (symbol, category, isLive) => {
   const reconnectTimeoutRef = useRef(null);
   const priceHistoryRef = useRef([]);
   const lastUpdateRef = useRef(Date.now());
-
-  // Get WebSocket URL based on category
-  const getWsUrl = useCallback(() => {
-    if (category === "crypto") return "wss://socket.massive.com/crypto";
-    if (category === "forex") return "wss://socket.massive.com/forex";
-    return "wss://socket.massive.com/stocks";
-  }, [category]);
-
-  // Generate smooth price movement (simulated when WebSocket not available)
-  const generateSmoothPrice = useCallback((basePrice) => {
-    const now = Date.now();
-    const timeDelta = (now - lastUpdateRef.current) / 1000;
-    lastUpdateRef.current = now;
-
-    // Smooth random walk
-    const volatility = basePrice * 0.0002; // 0.02% volatility per tick
-    const change = (Math.random() - 0.5) * volatility * Math.sqrt(timeDelta);
-    
-    return basePrice + change;
-  }, []);
-
-  // Initialize price history with smooth data
-  const initializePriceHistory = useCallback((basePrice) => {
-    const history = [];
-    let price = basePrice;
-    const now = Date.now();
-    
-    // Generate 60 points of historical data (1 per second)
-    for (let i = 60; i >= 0; i--) {
-      const time = now - (i * 1000); // 1 second intervals
-      const volatility = price * 0.0003;
-      price = price + (Math.random() - 0.5) * volatility;
-      history.push({ time, value: price });
-    }
-    
-    priceHistoryRef.current = history;
-    return history;
-  }, []);
-
-  // Add new price point smoothly
-  const addPricePoint = useCallback((price) => {
-    const now = Date.now();
-    const newPoint = { time: now, value: price };
-    
-    // Keep only unique timestamps (1 second granularity)
-    const existingTimes = new Set(priceHistoryRef.current.map(p => Math.floor(p.time / 1000)));
-    const newTime = Math.floor(now / 1000);
-    
-    if (!existingTimes.has(newTime)) {
-      priceHistoryRef.current = [...priceHistoryRef.current.slice(-200), newPoint];
-      setLiveData([...priceHistoryRef.current]);
-    }
-    setCurrentPrice(price);
-  }, []);
+  const currentPriceRef = useRef(null);
 
   useEffect(() => {
     if (!isLive || !symbol) {
@@ -242,46 +315,64 @@ export const useLiveChart = (symbol, category, isLive) => {
       }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
       setLiveData([]);
       return;
     }
 
-    // Base prices for simulation
-    const basePrices = {
-      "BINANCE:BTCUSDT": 95000,
-      "BINANCE:ETHUSDT": 3500,
-      "BINANCE:BNBUSDT": 600,
-      "AAPL": 195,
-      "MSFT": 420,
-      "GOOGL": 175,
-      "GC=F": 2050,
-      "^GSPC": 5100,
-    };
-
-    const basePrice = basePrices[symbol] || Math.random() * 500 + 50;
-    let currentPriceValue = basePrice;
+    const basePrice = BASE_PRICES[symbol] || Math.random() * 500 + 50;
+    currentPriceRef.current = basePrice;
 
     // Initialize with historical data
     const history = initializePriceHistory(basePrice);
+    priceHistoryRef.current = history;
     setLiveData(history);
     setCurrentPrice(basePrice);
+    lastUpdateRef.current = Date.now();
 
-    // Smooth update interval (1 update per second for clean timestamps)
+    // Add new price point
+    const addPricePoint = (price) => {
+      const now = Date.now();
+      const newTime = Math.floor(now / 1000);
+      
+      // Check for duplicate timestamps
+      const existingTimes = new Set(
+        priceHistoryRef.current.map(p => Math.floor(p.time / 1000))
+      );
+      
+      if (!existingTimes.has(newTime)) {
+        const newPoint = { time: now, value: price };
+        priceHistoryRef.current = [
+          ...priceHistoryRef.current.slice(-MAX_PRICE_HISTORY_POINTS),
+          newPoint
+        ];
+        setLiveData([...priceHistoryRef.current]);
+      }
+      setCurrentPrice(price);
+    };
+
+    // Smooth update interval
     const updateInterval = setInterval(() => {
-      currentPriceValue = generateSmoothPrice(currentPriceValue);
-      addPricePoint(currentPriceValue);
-    }, 1000); // Update every 1 second for clean timestamps
+      const newPrice = generateSmoothPrice(
+        currentPriceRef.current,
+        lastUpdateRef.current
+      );
+      currentPriceRef.current = newPrice;
+      lastUpdateRef.current = Date.now();
+      addPricePoint(newPrice);
+    }, LIVE_UPDATE_INTERVAL_MS);
 
-    // Try to connect to WebSocket
+    // Try WebSocket connection
     try {
-      const wsUrl = getWsUrl();
+      const wsUrl = getWebSocketUrl(category);
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        console.log("WebSocket connected:", wsUrl);
-        // Subscribe to symbol
+        if (process.env.NODE_ENV === 'development') {
+          console.log("WebSocket connected:", wsUrl);
+        }
         ws.send(JSON.stringify({ action: "subscribe", symbol }));
       };
 
@@ -289,23 +380,25 @@ export const useLiveChart = (symbol, category, isLive) => {
         try {
           const data = JSON.parse(event.data);
           if (data.price && data.symbol === symbol) {
-            currentPriceValue = data.price;
+            currentPriceRef.current = data.price;
           }
-        } catch (e) {
-          // Ignore parse errors
+        } catch (parseError) {
+          // Ignore parse errors from WebSocket
+          if (process.env.NODE_ENV === 'development') {
+            console.warn("WebSocket message parse error:", parseError);
+          }
         }
       };
 
       ws.onerror = () => {
-        // WebSocket not available, continue with simulation
-        console.log("WebSocket not available, using simulation");
+        if (process.env.NODE_ENV === 'development') {
+          console.log("WebSocket not available, using simulation");
+        }
       };
-
-      ws.onclose = () => {
-        // Will continue with simulation
-      };
-    } catch (e) {
-      // WebSocket not supported, continue with simulation
+    } catch (wsError) {
+      if (process.env.NODE_ENV === 'development') {
+        console.warn("WebSocket connection failed:", wsError);
+      }
     }
 
     return () => {
@@ -316,25 +409,34 @@ export const useLiveChart = (symbol, category, isLive) => {
       }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
     };
-  }, [isLive, symbol, category, getWsUrl, initializePriceHistory, generateSmoothPrice, addPricePoint]);
+  }, [isLive, symbol, category]);
 
   return { liveData, currentPrice };
 };
 
-// Hook for portfolio/acquired assets
+/**
+ * Hook for portfolio/acquired assets
+ */
 export const usePortfolio = (token) => {
   const [positions, setPositions] = useState([]);
   const [loading, setLoading] = useState(false);
+  const tokenRef = useRef(token);
+
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
 
   const fetchPortfolio = useCallback(async () => {
-    if (!token) return;
+    const currentToken = tokenRef.current;
+    if (!currentToken) return;
     
     setLoading(true);
     try {
       const response = await axios.get(`${API}/portfolio`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${currentToken}` },
       });
       setPositions(response.data.positions || []);
     } catch (err) {
@@ -342,11 +444,13 @@ export const usePortfolio = (token) => {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, []);
 
   useEffect(() => {
-    fetchPortfolio();
-  }, [fetchPortfolio]);
+    if (token) {
+      fetchPortfolio();
+    }
+  }, [token, fetchPortfolio]);
 
   return { positions, loading, refetch: fetchPortfolio };
 };

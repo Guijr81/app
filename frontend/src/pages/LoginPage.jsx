@@ -6,6 +6,13 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { toast } from "sonner";
 
+// ====================== CONSTANTS ======================
+
+const HTTP_UNAUTHORIZED = 401;
+const REDIRECT_DELAY_MS = 1500;
+
+// ====================== COMPONENT ======================
+
 const LoginPage = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -29,10 +36,11 @@ const LoginPage = () => {
     } catch (error) {
       const message = error.response?.data?.detail || "Email ou senha incorretos";
       toast.error(message);
-      // Se não encontrar usuário, redireciona para cadastro
-      if (error.response?.status === 401) {
+      
+      // Redirect to register if unauthorized
+      if (error.response?.status === HTTP_UNAUTHORIZED) {
         toast.info("Redirecionando para cadastro...");
-        setTimeout(() => navigate("/register"), 1500);
+        setTimeout(() => navigate("/register"), REDIRECT_DELAY_MS);
       }
     } finally {
       setLoading(false);

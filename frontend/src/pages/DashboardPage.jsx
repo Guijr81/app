@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useAuth } from "../App";
 import { toast } from "sonner";
 
@@ -25,6 +25,8 @@ import ChartContainer from "../components/ChartContainer";
 import TradingPanel from "../components/TradingPanel";
 import { DepositModal, WithdrawModal } from "../components/WalletModals";
 
+// ====================== COMPONENT ======================
+
 const DashboardPage = () => {
   const { user, token, logout, updateBalance } = useAuth();
 
@@ -41,6 +43,9 @@ const DashboardPage = () => {
   const [depositAmount, setDepositAmount] = useState("");
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [depositMethod, setDepositMethod] = useState("pix");
+
+  // Refs to track previous values
+  const prevCategoryRef = useRef(selectedCategory);
 
   // Custom hooks for data fetching
   const { assets } = useAssets(selectedCategory);
@@ -61,12 +66,15 @@ const DashboardPage = () => {
     isLive
   );
 
-  // Select first asset when category changes
+  // Select first asset when assets change (after category change)
   useEffect(() => {
-    if (assets.length > 0 && !selectedAsset) {
+    if (assets.length > 0 && prevCategoryRef.current !== selectedCategory) {
+      setSelectedAsset(assets[0]);
+      prevCategoryRef.current = selectedCategory;
+    } else if (assets.length > 0 && !selectedAsset) {
       setSelectedAsset(assets[0]);
     }
-  }, [assets, selectedAsset]);
+  }, [assets, selectedCategory, selectedAsset]);
 
   // Handlers
   const handleCategoryChange = useCallback((category) => {
@@ -81,7 +89,10 @@ const DashboardPage = () => {
 
   const handleTrade = useCallback(
     async (action, quantity) => {
-      if (!selectedAsset || !quote) return;
+      if (!selectedAsset || !quote) {
+        toast.error("Selecione um ativo para negociar");
+        return;
+      }
 
       try {
         await executeTrade({
@@ -92,10 +103,12 @@ const DashboardPage = () => {
           action,
         });
         setTradeQuantity("");
-        // Refresh portfolio after trade
         refetchPortfolio();
       } catch (err) {
-        // Error already handled in hook
+        // Error already handled in hook with toast
+        if (process.env.NODE_ENV === 'development') {
+          console.error("Trade error:", err);
+        }
       }
     },
     [selectedAsset, quote, selectedCategory, executeTrade, refetchPortfolio]
@@ -113,7 +126,10 @@ const DashboardPage = () => {
       setDepositOpen(false);
       setDepositAmount("");
     } catch (err) {
-      // Error already handled in hook
+      // Error already handled in hook with toast
+      if (process.env.NODE_ENV === 'development') {
+        console.error("Deposit error:", err);
+      }
     }
   }, [depositAmount, depositMethod, deposit]);
 
@@ -129,7 +145,10 @@ const DashboardPage = () => {
       setWithdrawOpen(false);
       setWithdrawAmount("");
     } catch (err) {
-      // Error already handled in hook
+      // Error already handled in hook with toast
+      if (process.env.NODE_ENV === 'development') {
+        console.error("Withdraw error:", err);
+      }
     }
   }, [withdrawAmount, withdraw]);
 
