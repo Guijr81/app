@@ -454,3 +454,41 @@ export const usePortfolio = (token) => {
 
   return { positions, loading, refetch: fetchPortfolio };
 };
+
+/**
+ * Hook for trade history
+ */
+export const useTradeHistory = (token) => {
+  const [trades, setTrades] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const tokenRef = useRef(token);
+
+  useEffect(() => {
+    tokenRef.current = token;
+  }, [token]);
+
+  const fetchTrades = useCallback(async () => {
+    const currentToken = tokenRef.current;
+    if (!currentToken) return;
+
+    setLoading(true);
+    try {
+      const response = await axios.get(`${API}/trades`, {
+        headers: { Authorization: `Bearer ${currentToken}` },
+      });
+      setTrades(response.data.trades || []);
+    } catch (err) {
+      console.error("Error fetching trades:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (token) {
+      fetchTrades();
+    }
+  }, [token, fetchTrades]);
+
+  return { trades, loading, refetch: fetchTrades };
+};
