@@ -381,6 +381,16 @@ async def get_candles(symbol: str, resolution: str = "D"):
     candles = generate_candles(symbol, resolution)
     return {"symbol": symbol, "candles": candles}
 
+@api_router.get("/market/ws-token")
+async def get_ws_token(user: Dict = Depends(get_current_user)):
+    """Return the Finnhub websocket token.
+    Requires auth so the token isn't publicly scrapable.
+    The frontend uses it to open wss://ws.finnhub.io?token=... for live trade ticks.
+    """
+    if not FINNHUB_API_KEY:
+        raise HTTPException(status_code=503, detail="WebSocket feed not configured")
+    return {"token": FINNHUB_API_KEY, "url": "wss://ws.finnhub.io"}
+
 # ====================== TRADING HELPERS ======================
 
 def create_trade_document(user_id: str, trade: TradeRequest, total_cost: float) -> Dict[str, Any]:

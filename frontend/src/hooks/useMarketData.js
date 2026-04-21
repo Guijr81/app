@@ -290,21 +290,25 @@ const initializePriceHistory = (basePrice) => {
 };
 
 /**
- * Get WebSocket URL based on category
+ * Map app symbol to the format Finnhub WebSocket expects.
+ * - Stocks: plain ticker (AAPL, MSFT) - already correct
+ * - Crypto: "BINANCE:BTCUSDT" - already correct
+ * - Forex: "OANDA:EUR_USD" - already correct
+ * - Indices (^GSPC) & futures (GC=F): NOT supported on Finnhub WS free tier
  */
-const getWebSocketUrl = (category) => {
-  const urls = {
-    crypto: "wss://socket.massive.com/crypto",
-    forex: "wss://socket.massive.com/forex",
-    stocks: "wss://socket.massive.com/stocks",
-  };
-  return urls[category] || urls.stocks;
+const toFinnhubSymbol = (symbol) => symbol;
+
+const isFinnhubWsSupported = (symbol) => {
+  if (!symbol) return false;
+  if (symbol.startsWith("^")) return false; // indices unsupported on free tier
+  if (symbol.includes("=F")) return false; // futures unsupported
+  return true;
 };
 
 /**
- * Hook for live chart data (WebSocket-based + real backend quote polling, IQ Option style)
+ * Hook for live chart data (Finnhub WebSocket + real backend quote polling, IQ Option style)
  */
-export const useLiveChart = (symbol, category, isLive) => {
+export const useLiveChart = (symbol, category, isLive, authToken) => {
   const [liveData, setLiveData] = useState([]);
   const [currentPrice, setCurrentPrice] = useState(null);
   const wsRef = useRef(null);
@@ -313,6 +317,11 @@ export const useLiveChart = (symbol, category, isLive) => {
   const lastUpdateRef = useRef(Date.now());
   const currentPriceRef = useRef(null);
   const targetPriceRef = useRef(null);
+  const authTokenRef = useRef(authToken);
+
+  useEffect(() => {
+    authTokenRef.current = authToken;
+  }, [authToken]);
 
   useEffect(() => {
     if (!isLive || !symbol) {
@@ -331,6 +340,7 @@ export const useLiveChart = (symbol, category, isLive) => {
 
     const fallbackPrice = BASE_PRICES[symbol] || Math.random() * 500 + 50;
     let cancelled = false;
+    let hasRealPrice = false;
 
     // Helper to bootstrap chart with a given starting price
     const bootstrapChart = (startPrice) => {
@@ -419,48 +429,100 @@ export const useLiveChart = (symbol, category, isLive) => {
     };
     const quoteInterval = setInterval(pollRealQuote, REAL_PRICE_POLL_INTERVAL_MS);
 
-    // Try WebSocket connection (optional real-time feed)
-    try {
-      const wsUrl = getWebSocketUrl(category);
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
+    // Connect to Finnhub WebSocket for real-time trade ticks
+    // Protocol: https://finnhub.io/docs/api/websocket-trades
+    //   -> subscribe:   {"type":"subscribe","symbol":"AAPL"}
+    //   <- trade event: {"type":"trade","data":[{"p":price,"s":"AAPL","t":timestamp,"v":volume}, ...]}
+    //   <- ping keepalive: {"type":"ping"}
+    const connectFinnhubWs = async () => {
+      if (!isFinnhubWsSupported(symbol) || !authTokenRef.current) return;
 
-      ws.onopen = () => {
+      let wsToken;
+      try {
+        const tokenRes = await axios.get(`${API}/market/ws-token`, {
+          headers: { Authorization: `Bearer ${authTokenRef.current}` },
+        });
+        wsToken = tokenRes.data?.token;
+      } catch (err) {
         if (process.env.NODE_ENV === "development") {
-          console.log("WebSocket connected:", wsUrl);
+          console.warn("Could not fetch WS token, using polling fallback");
         }
-        ws.send(JSON.stringify({ action: "subscribe", symbol }));
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.price && data.symbol === symbol) {
-            targetPriceRef.current = data.price;
-          }
-        } catch (parseError) {
-          if (process.env.NODE_ENV === "development") {
-            console.warn("WebSocket message parse error:", parseError);
-          }
-        }
-      };
-
-      ws.onerror = () => {
-        if (process.env.NODE_ENV === "development") {
-          console.log("WebSocket not available, using quote polling");
-        }
-      };
-    } catch (wsError) {
-      if (process.env.NODE_ENV === "development") {
-        console.warn("WebSocket connection failed:", wsError);
+        return;
       }
-    }
+      if (!wsToken || cancelled) return;
+
+      try {
+        const ws = new WebSocket(`wss://ws.finnhub.io?token=${wsToken}`);
+        wsRef.current = ws;
+        const finnhubSymbol = toFinnhubSymbol(symbol);
+
+        ws.onopen = () => {
+          if (process.env.NODE_ENV === "development") {
+            console.log("[Finnhub WS] connected, subscribing:", finnhubSymbol);
+          }
+          ws.send(JSON.stringify({ type: "subscribe", symbol: finnhubSymbol }));
+        };
+
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+            if (msg.type === "trade" && Array.isArray(msg.data) && msg.data.length > 0) {
+              // Use the latest trade for our symbol
+              const trades = msg.data.filter((t) => t.s === finnhubSymbol);
+              if (trades.length > 0) {
+                const latest = trades[trades.length - 1];
+                if (typeof latest.p === "number" && latest.p > 0) {
+                  targetPriceRef.current = latest.p;
+                  // First real price: re-seed history so the chart starts at real market level
+                  // instead of drifting in from the stale BASE_PRICE fallback.
+                  if (!hasRealPrice) {
+                    hasRealPrice = true;
+                    bootstrapChart(latest.p);
+                  }
+                }
+              }
+            }
+            // "ping" messages are keepalives - no action needed
+          } catch (parseError) {
+            if (process.env.NODE_ENV === "development") {
+              console.warn("[Finnhub WS] parse error:", parseError);
+            }
+          }
+        };
+
+        ws.onerror = (e) => {
+          if (process.env.NODE_ENV === "development") {
+            console.warn("[Finnhub WS] error, falling back to polling", e);
+          }
+        };
+
+        ws.onclose = () => {
+          if (process.env.NODE_ENV === "development") {
+            console.log("[Finnhub WS] closed");
+          }
+        };
+      } catch (wsError) {
+        if (process.env.NODE_ENV === "development") {
+          console.warn("[Finnhub WS] connection failed:", wsError);
+        }
+      }
+    };
+    connectFinnhubWs();
 
     return () => {
       cancelled = true;
       clearInterval(updateInterval);
       clearInterval(quoteInterval);
       if (wsRef.current) {
+        try {
+          if (wsRef.current.readyState === WebSocket.OPEN) {
+            wsRef.current.send(
+              JSON.stringify({ type: "unsubscribe", symbol: toFinnhubSymbol(symbol) })
+            );
+          }
+        } catch (_) {
+          // ignore cleanup errors
+        }
         wsRef.current.close();
         wsRef.current = null;
       }

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "../App";
 import { toast } from "sonner";
 
@@ -63,7 +63,8 @@ const DashboardPage = () => {
   const { liveData, currentPrice } = useLiveChart(
     selectedAsset?.symbol,
     selectedCategory,
-    isLive
+    isLive,
+    token
   );
 
   // Select first asset when assets change (after category change)
@@ -87,9 +88,31 @@ const DashboardPage = () => {
     setIsLive(period === "live");
   }, []);
 
+  // When live, prefer the real-time price from the Finnhub WS-driven chart
+  // over the (possibly mock) polled quote, so the trading panel reflects reality.
+  const effectiveQuote = useMemo(() => {
+    if (isLive && currentPrice && quote) {
+      const prevClose = quote.previousClose || currentPrice;
+      // If the mock previousClose drifts too far from the real live price, the
+      // computed variation is meaningless - suppress it until real history arrives.
+      const drift = Math.abs(currentPrice - prevClose) / Math.max(prevClose, 0.01);
+      if (drift > 0.05) {
+        return { ...quote, price: currentPrice, change: 0, changePercent: 0, previousClose: currentPrice };
+      }
+      const change = currentPrice - prevClose;
+      return {
+        ...quote,
+        price: currentPrice,
+        change,
+        changePercent: (change / Math.max(prevClose, 0.01)) * 100,
+      };
+    }
+    return quote;
+  }, [isLive, currentPrice, quote]);
+
   const handleTrade = useCallback(
     async (action, quantity) => {
-      if (!selectedAsset || !quote) {
+      if (!selectedAsset || !effectiveQuote) {
         toast.error("Selecione um ativo para negociar");
         return;
       }
@@ -99,7 +122,7 @@ const DashboardPage = () => {
           symbol: selectedAsset.symbol,
           asset_type: selectedCategory,
           quantity,
-          price: quote.price,
+          price: effectiveQuote.price,
           action,
         });
         setTradeQuantity("");
@@ -111,7 +134,7 @@ const DashboardPage = () => {
         }
       }
     },
-    [selectedAsset, quote, selectedCategory, executeTrade, refetchPortfolio]
+    [selectedAsset, effectiveQuote, selectedCategory, executeTrade, refetchPortfolio]
   );
 
   const handleDeposit = useCallback(async () => {
@@ -185,7 +208,7 @@ const DashboardPage = () => {
         {/* Middle Column - Chart */}
         <ChartContainer
           selectedAsset={selectedAsset}
-          quote={quote}
+          quote={effectiveQuote}
           candles={candles}
           loading={candlesLoading}
           timePeriod={timePeriod}
@@ -201,7 +224,7 @@ const DashboardPage = () => {
           <BalanceCard balance={user?.balance} />
           <TradingPanel
             selectedAsset={selectedAsset}
-            quote={quote}
+            quote={effectiveQuote}
             selectedCategory={selectedCategory}
             tradeQuantity={tradeQuantity}
             onQuantityChange={setTradeQuantity}
