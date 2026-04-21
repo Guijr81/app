@@ -2,12 +2,24 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { TrendingUp, TrendingDown } from "lucide-react";
+import { toast } from "sonner";
+
+// USD to BRL exchange rate
+const USD_TO_BRL = 5.05;
 
 // Format currency helper
 const formatCurrency = (value) => {
   return new Intl.NumberFormat("pt-BR", {
     style: "currency",
     currency: "BRL",
+  }).format(value);
+};
+
+// Format USD value
+const formatUSD = (value) => {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
   }).format(value);
 };
 
@@ -33,12 +45,14 @@ const TradingPanel = ({
   balance,
 }) => {
   const isFractional = ["forex", "crypto"].includes(selectedCategory);
+  const isCrypto = selectedCategory === "crypto";
   const totalValue = parseFloat(tradeQuantity || 0) * (quote?.price || 0);
 
   const handleTrade = (action) => {
     const validation = validateQuantity(tradeQuantity, isFractional);
     if (!validation.valid) {
-      return validation.error;
+      toast.error(validation.error);
+      return;
     }
     onTrade(action, validation.quantity);
   };
@@ -62,6 +76,19 @@ const TradingPanel = ({
       </h3>
 
       <div className="space-y-4">
+        {/* Current Price Display */}
+        <div className="p-3 bg-[#050B14] border border-[#1E293B]">
+          <p className="text-xs text-[#94A3B8]">Preço Atual</p>
+          <p className="text-xl font-mono font-bold text-[#48CAE4]">
+            {isCrypto ? formatUSD(quote.price) : quote.price.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+          </p>
+          {isCrypto && (
+            <p className="text-sm font-mono text-[#64748B]">
+              {formatCurrency(quote.price * USD_TO_BRL)}
+            </p>
+          )}
+        </div>
+
         <div>
           <Label className="text-[#94A3B8] text-xs">Quantidade</Label>
           <Input
@@ -82,8 +109,13 @@ const TradingPanel = ({
           <div className="p-3 bg-[#050B14] border border-[#1E293B]">
             <p className="text-xs text-[#94A3B8]">Valor Total</p>
             <p className="text-lg font-mono text-[#F8FAFC]">
-              {formatCurrency(totalValue)}
+              {isCrypto ? formatUSD(totalValue) : formatCurrency(totalValue)}
             </p>
+            {isCrypto && (
+              <p className="text-sm font-mono text-[#64748B]">
+                {formatCurrency(totalValue * USD_TO_BRL)}
+              </p>
+            )}
           </div>
         )}
 

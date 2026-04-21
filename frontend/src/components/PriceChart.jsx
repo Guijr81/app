@@ -1,25 +1,24 @@
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useCallback, useMemo } from "react";
 import { createChart } from "lightweight-charts";
 
-// Chart configuration constants
+// Chart configuration for IQ Option style
 const CHART_CONFIG = {
   layout: {
     background: { color: "transparent" },
-    textColor: "#94A3B8",
+    textColor: "#64748B",
+    fontSize: 11,
   },
   grid: {
-    vertLines: { color: "#1E293B" },
-    horzLines: { color: "#1E293B" },
+    vertLines: { visible: false },
+    horzLines: { color: "#1E293B", style: 2 },
   },
   crosshair: {
-    mode: 1,
+    mode: 0,
     vertLine: {
-      color: "#48CAE4",
-      width: 1,
-      style: 2,
-      labelBackgroundColor: "#023E8A",
+      visible: false,
     },
     horzLine: {
+      visible: true,
       color: "#48CAE4",
       width: 1,
       style: 2,
@@ -27,29 +26,19 @@ const CHART_CONFIG = {
     },
   },
   rightPriceScale: {
-    borderColor: "#1E293B",
+    borderVisible: false,
     scaleMargins: { top: 0.1, bottom: 0.1 },
+    textColor: "#64748B",
   },
   timeScale: {
-    borderColor: "#1E293B",
-    timeVisible: true,
-    secondsVisible: false,
+    visible: false,
+    borderVisible: false,
   },
   localization: {
-    locale: "pt-BR",
-    dateFormat: "dd/MM/yyyy",
+    locale: "en-US",
   },
-  handleScroll: {
-    mouseWheel: true,
-    pressedMouseMove: true,
-    horzTouchDrag: true,
-    vertTouchDrag: true,
-  },
-  handleScale: {
-    mouseWheel: true,
-    pinch: true,
-    axisPressedMouseMove: true,
-  },
+  handleScroll: false,
+  handleScale: false,
 };
 
 const CANDLESTICK_CONFIG = {
@@ -59,6 +48,30 @@ const CANDLESTICK_CONFIG = {
   borderUpColor: "#10B981",
   wickDownColor: "#F43F5E",
   wickUpColor: "#10B981",
+};
+
+// Line series config for live chart (IQ Option style)
+const LINE_CONFIG = {
+  color: "#48CAE4",
+  lineWidth: 2,
+  crosshairMarkerVisible: false,
+  lastValueVisible: true,
+  priceLineVisible: true,
+  priceLineColor: "#48CAE4",
+  priceLineWidth: 1,
+  priceLineStyle: 2,
+};
+
+// Area fill config
+const AREA_CONFIG = {
+  topColor: "rgba(72, 202, 228, 0.3)",
+  bottomColor: "rgba(72, 202, 228, 0.0)",
+  lineColor: "#48CAE4",
+  lineWidth: 2,
+  crosshairMarkerVisible: false,
+  lastValueVisible: true,
+  priceLineVisible: true,
+  priceLineColor: "#48CAE4",
 };
 
 // Format candle data for chart
@@ -72,19 +85,20 @@ const formatCandleData = (candles) => {
   }));
 };
 
-// Loading overlay component
-const LoadingOverlay = () => (
-  <div className="absolute inset-0 flex items-center justify-center bg-[#0A172A]/80 z-10">
-    <div className="w-8 h-8 border-2 border-[#48CAE4] border-t-transparent rounded-full animate-spin"></div>
-  </div>
-);
+// Format line data for live chart (using UTC timestamp)
+const formatLineData = (data) => {
+  return data.map((point) => ({
+    time: Math.floor(point.time / 1000), // Convert to seconds (integer)
+    value: point.value,
+  }));
+};
 
-const PriceChart = ({ candles, loading }) => {
+// Standard chart component (for historical data)
+export const PriceChart = ({ candles, loading }) => {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef(null);
 
-  // Handle window resize
   const handleResize = useCallback(() => {
     if (chartContainerRef.current && chartRef.current) {
       chartRef.current.applyOptions({
@@ -94,11 +108,23 @@ const PriceChart = ({ candles, loading }) => {
     }
   }, []);
 
-  // Initialize chart
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
-    const chart = createChart(chartContainerRef.current, CHART_CONFIG);
+    const chart = createChart(chartContainerRef.current, {
+      ...CHART_CONFIG,
+      timeScale: {
+        ...CHART_CONFIG.timeScale,
+        visible: true,
+        borderColor: "#1E293B",
+        timeVisible: true,
+        secondsVisible: false,
+      },
+      localization: {
+        locale: "en-US",
+      },
+    });
+
     const candlestickSeries = chart.addCandlestickSeries(CANDLESTICK_CONFIG);
 
     chartRef.current = chart;
@@ -113,7 +139,6 @@ const PriceChart = ({ candles, loading }) => {
     };
   }, [handleResize]);
 
-  // Update chart data
   useEffect(() => {
     if (!seriesRef.current || !candles || candles.length === 0) return;
 
@@ -127,7 +152,104 @@ const PriceChart = ({ candles, loading }) => {
 
   return (
     <div className="relative w-full h-full min-h-[300px]">
-      {loading && <LoadingOverlay />}
+      {loading && (
+        <div className="absolute inset-0 flex items-center justify-center bg-[#0A172A]/80 z-10">
+          <div className="w-8 h-8 border-2 border-[#48CAE4] border-t-transparent rounded-full animate-spin"></div>
+        </div>
+      )}
+      <div ref={chartContainerRef} className="w-full h-full" />
+    </div>
+  );
+};
+
+// Live chart component (IQ Option style - smooth line)
+export const LiveChart = ({ liveData, currentPrice }) => {
+  const chartContainerRef = useRef(null);
+  const chartRef = useRef(null);
+  const seriesRef = useRef(null);
+  const isInitializedRef = useRef(false);
+
+  const handleResize = useCallback(() => {
+    if (chartContainerRef.current && chartRef.current) {
+      chartRef.current.applyOptions({
+        width: chartContainerRef.current.clientWidth,
+        height: chartContainerRef.current.clientHeight,
+      });
+    }
+  }, []);
+
+  // Initialize chart once
+  useEffect(() => {
+    if (!chartContainerRef.current || isInitializedRef.current) return;
+
+    const chart = createChart(chartContainerRef.current, CHART_CONFIG);
+    const areaSeries = chart.addAreaSeries(AREA_CONFIG);
+
+    chartRef.current = chart;
+    seriesRef.current = areaSeries;
+    isInitializedRef.current = true;
+
+    window.addEventListener("resize", handleResize);
+    handleResize();
+
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      if (chartRef.current) {
+        chartRef.current.remove();
+        chartRef.current = null;
+        seriesRef.current = null;
+        isInitializedRef.current = false;
+      }
+    };
+  }, [handleResize]);
+
+  // Update data smoothly without recreating chart
+  useEffect(() => {
+    if (!seriesRef.current || !liveData || liveData.length === 0) return;
+
+    // Sort data by time and remove duplicates
+    const sortedData = [...liveData]
+      .sort((a, b) => a.time - b.time)
+      .filter((item, index, arr) => {
+        if (index === 0) return true;
+        return Math.floor(item.time / 1000) !== Math.floor(arr[index - 1].time / 1000);
+      });
+
+    const formattedData = sortedData.map((point) => ({
+      time: Math.floor(point.time / 1000),
+      value: point.value,
+    }));
+
+    if (formattedData.length > 0) {
+      seriesRef.current.setData(formattedData);
+      
+      // Keep chart scrolled to the right (latest data)
+      if (chartRef.current) {
+        chartRef.current.timeScale().scrollToRealTime();
+      }
+    }
+  }, [liveData]);
+
+  // Memoize current price display
+  const priceDisplay = useMemo(() => {
+    if (!currentPrice) return null;
+    return currentPrice.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: currentPrice < 1 ? 6 : 2,
+    });
+  }, [currentPrice]);
+
+  return (
+    <div className="relative w-full h-full min-h-[300px]">
+      {/* Current price indicator */}
+      {priceDisplay && (
+        <div className="absolute top-2 right-2 z-10 flex items-center gap-2">
+          <span className="w-2 h-2 bg-[#10B981] rounded-full animate-pulse"></span>
+          <span className="text-[#48CAE4] font-mono text-sm font-bold">
+            {priceDisplay}
+          </span>
+        </div>
+      )}
       <div ref={chartContainerRef} className="w-full h-full" />
     </div>
   );

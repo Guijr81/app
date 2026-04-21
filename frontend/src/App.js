@@ -5,6 +5,7 @@ import { Toaster } from "./components/ui/sonner";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
+import AcquiredAssetsPage from "./pages/AcquiredAssetsPage";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
@@ -23,7 +24,6 @@ export const useAuth = () => {
 const useAuthState = () => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  // Use sessionStorage instead of localStorage for better security
   const [token, setToken] = useState(() => sessionStorage.getItem("token"));
 
   const checkAuth = useCallback(async () => {
@@ -108,7 +108,6 @@ const useAuthState = () => {
 // Auth Provider Component
 const AuthProvider = ({ children }) => {
   const auth = useAuthState();
-
   const contextValue = useMemo(() => auth, [auth]);
 
   return (
@@ -122,7 +121,6 @@ const AuthProvider = ({ children }) => {
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
-
   const redirectState = useMemo(() => ({ from: location }), [location]);
 
   if (loading) {
@@ -155,6 +153,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/ativos-adquiridos"
+            element={
+              <ProtectedRoute>
+                <AcquiredAssetsPage />
               </ProtectedRoute>
             }
           />

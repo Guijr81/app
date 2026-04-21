@@ -1,4 +1,4 @@
-import PriceChart from "./PriceChart";
+import { PriceChart, LiveChart } from "./PriceChart";
 
 // Time period buttons configuration
 const TIME_PERIODS = [
@@ -10,50 +10,71 @@ const TIME_PERIODS = [
   { id: "live", label: "Ao vivo" },
 ];
 
-// Format price helper
-const formatPrice = (value) => {
-  if (!value) return "0.00";
-  if (value >= 1000) {
-    return value.toLocaleString("pt-BR", {
+// USD to BRL exchange rate
+const USD_TO_BRL = 5.05;
+
+// Format price helper with dual currency for crypto
+const formatPrice = (value, isCrypto = false) => {
+  if (!value) return { main: "0.00", secondary: null };
+  
+  const formattedUsd = value >= 1000
+    ? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  
+  if (isCrypto) {
+    const brlValue = value * USD_TO_BRL;
+    const formattedBrl = brlValue.toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
+    return { main: `$ ${formattedUsd}`, secondary: formattedBrl };
   }
-  return value.toLocaleString("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 6,
-  });
+  
+  return { main: formattedUsd, secondary: null };
 };
 
 // Quote stats component
-const QuoteStats = ({ quote }) => (
-  <div className="grid grid-cols-4 gap-4 mt-4 pt-4 border-t border-[#1E293B]">
-    <div>
-      <p className="text-xs text-[#94A3B8]">Abertura</p>
-      <p className="font-mono text-sm text-[#F8FAFC]">
-        {formatPrice(quote.open)}
-      </p>
+const QuoteStats = ({ quote, isCrypto }) => {
+  const openPrice = formatPrice(quote.open, isCrypto);
+  const highPrice = formatPrice(quote.high, isCrypto);
+  const lowPrice = formatPrice(quote.low, isCrypto);
+  const prevPrice = formatPrice(quote.previousClose, isCrypto);
+
+  return (
+    <div className="grid grid-cols-4 gap-4 mt-4 pt-4 border-t border-[#1E293B]">
+      <div>
+        <p className="text-xs text-[#94A3B8]">Abertura</p>
+        <p className="font-mono text-sm text-[#F8FAFC]">{openPrice.main}</p>
+        {openPrice.secondary && (
+          <p className="font-mono text-xs text-[#64748B]">{openPrice.secondary}</p>
+        )}
+      </div>
+      <div>
+        <p className="text-xs text-[#94A3B8]">Máxima</p>
+        <p className="font-mono text-sm text-[#10B981]">{highPrice.main}</p>
+        {highPrice.secondary && (
+          <p className="font-mono text-xs text-[#64748B]">{highPrice.secondary}</p>
+        )}
+      </div>
+      <div>
+        <p className="text-xs text-[#94A3B8]">Mínima</p>
+        <p className="font-mono text-sm text-[#F43F5E]">{lowPrice.main}</p>
+        {lowPrice.secondary && (
+          <p className="font-mono text-xs text-[#64748B]">{lowPrice.secondary}</p>
+        )}
+      </div>
+      <div>
+        <p className="text-xs text-[#94A3B8]">Fech. Anterior</p>
+        <p className="font-mono text-sm text-[#F8FAFC]">{prevPrice.main}</p>
+        {prevPrice.secondary && (
+          <p className="font-mono text-xs text-[#64748B]">{prevPrice.secondary}</p>
+        )}
+      </div>
     </div>
-    <div>
-      <p className="text-xs text-[#94A3B8]">Máxima</p>
-      <p className="font-mono text-sm text-[#10B981]">
-        {formatPrice(quote.high)}
-      </p>
-    </div>
-    <div>
-      <p className="text-xs text-[#94A3B8]">Mínima</p>
-      <p className="font-mono text-sm text-[#F43F5E]">
-        {formatPrice(quote.low)}
-      </p>
-    </div>
-    <div>
-      <p className="text-xs text-[#94A3B8]">Fech. Anterior</p>
-      <p className="font-mono text-sm text-[#F8FAFC]">
-        {formatPrice(quote.previousClose)}
-      </p>
-    </div>
-  </div>
-);
+  );
+};
 
 // Time period buttons component
 const TimePeriodButtons = ({ timePeriod, onPeriodChange, isLive }) => (
@@ -89,6 +110,9 @@ const ChartContainer = ({
   timePeriod,
   onPeriodChange,
   isLive,
+  liveData,
+  currentPrice,
+  selectedCategory,
 }) => {
   if (!selectedAsset || !quote) {
     return (
@@ -102,6 +126,8 @@ const ChartContainer = ({
     .replace("OANDA:", "")
     .replace("BINANCE:", "");
 
+  const isCrypto = selectedCategory === "crypto";
+  const priceData = formatPrice(isLive ? currentPrice : quote.price, isCrypto);
   const changeClass = quote.change >= 0 ? "text-[#10B981]" : "text-[#F43F5E]";
   const changePrefix = quote.change >= 0 ? "+" : "";
 
@@ -117,8 +143,13 @@ const ChartContainer = ({
         </div>
         <div className="text-right">
           <p className="text-3xl font-mono font-bold text-[#F8FAFC] tracking-tighter">
-            {formatPrice(quote.price)}
+            {priceData.main}
           </p>
+          {priceData.secondary && (
+            <p className="text-sm font-mono text-[#64748B]">
+              {priceData.secondary}
+            </p>
+          )}
           <p className={`text-sm font-mono ${changeClass}`}>
             {changePrefix}
             {quote.change?.toFixed(2)} ({quote.changePercent?.toFixed(2)}%)
@@ -133,13 +164,17 @@ const ChartContainer = ({
         isLive={isLive}
       />
 
-      {/* Chart */}
+      {/* Chart - Switch between Live and Standard */}
       <div className="flex-1 min-h-[300px]">
-        <PriceChart candles={candles} loading={loading} />
+        {isLive ? (
+          <LiveChart liveData={liveData} currentPrice={currentPrice} />
+        ) : (
+          <PriceChart candles={candles} loading={loading} />
+        )}
       </div>
 
       {/* Quote Stats */}
-      <QuoteStats quote={quote} />
+      {!isLive && <QuoteStats quote={quote} isCrypto={isCrypto} />}
     </div>
   );
 };

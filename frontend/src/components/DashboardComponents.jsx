@@ -1,10 +1,12 @@
 import { Button } from "./ui/button";
+import { useNavigate } from "react-router-dom";
 import {
   Wallet,
   LogOut,
   ArrowUpCircle,
   ArrowDownCircle,
   User,
+  Briefcase,
 } from "lucide-react";
 
 // Format currency helper
@@ -88,31 +90,45 @@ export const DashboardHeader = ({
   );
 };
 
-// Category Tabs Component
+// Category Tabs Component with Acquired Assets Button
 export const CategoryTabs = ({
   selectedCategory,
   onCategoryChange,
 }) => {
+  const navigate = useNavigate();
+
   return (
     <div
-      className="h-12 border-b border-[#1E293B] flex items-center gap-6 px-6 overflow-x-auto bg-[#050B14]"
+      className="h-12 border-b border-[#1E293B] flex items-center justify-between px-6 bg-[#050B14]"
       data-testid="asset-category-tabs"
     >
-      {CATEGORIES.map((cat) => (
-        <button
-          key={cat.id}
-          onClick={() => onCategoryChange(cat.id)}
-          className={`flex items-center gap-2 px-4 py-2 text-sm font-medium transition-all border-b-2 ${
-            selectedCategory === cat.id
-              ? "text-[#48CAE4] border-[#48CAE4]"
-              : "text-[#94A3B8] border-transparent hover:text-white"
-          }`}
-          data-testid={`category-${cat.id}`}
-        >
-          <span>{cat.icon}</span>
-          <span>{cat.label}</span>
-        </button>
-      ))}
+      <div className="flex items-center gap-6">
+        {CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            onClick={() => onCategoryChange(cat.id)}
+            className={`flex items-center gap-2 px-4 py-2 text-sm font-medium transition-all border-b-2 ${
+              selectedCategory === cat.id
+                ? "text-[#48CAE4] border-[#48CAE4]"
+                : "text-[#94A3B8] border-transparent hover:text-white"
+            }`}
+            data-testid={`category-${cat.id}`}
+          >
+            <span>{cat.icon}</span>
+            <span>{cat.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Acquired Assets Button */}
+      <Button
+        onClick={() => navigate("/ativos-adquiridos")}
+        className="bg-[#023E8A]/50 hover:bg-[#023E8A] text-[#48CAE4] hover:text-white border border-[#48CAE4]/30 rounded-none px-4 py-2 flex items-center gap-2 transition-all"
+        data-testid="acquired-assets-button"
+      >
+        <Briefcase className="w-4 h-4" />
+        <span className="font-medium">Ativos Adquiridos</span>
+      </Button>
     </div>
   );
 };

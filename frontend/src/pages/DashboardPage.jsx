@@ -9,6 +9,8 @@ import {
   useCandles,
   useTrading,
   useWallet,
+  useLiveChart,
+  usePortfolio,
 } from "../hooks/useMarketData";
 
 // Components
@@ -50,6 +52,14 @@ const DashboardPage = () => {
   );
   const { executeTrade } = useTrading(token, updateBalance);
   const { deposit, withdraw } = useWallet(token, updateBalance);
+  const { refetch: refetchPortfolio } = usePortfolio(token);
+
+  // Live chart data (WebSocket-based)
+  const { liveData, currentPrice } = useLiveChart(
+    selectedAsset?.symbol,
+    selectedCategory,
+    isLive
+  );
 
   // Select first asset when category changes
   useEffect(() => {
@@ -82,11 +92,13 @@ const DashboardPage = () => {
           action,
         });
         setTradeQuantity("");
+        // Refresh portfolio after trade
+        refetchPortfolio();
       } catch (err) {
         // Error already handled in hook
       }
     },
-    [selectedAsset, quote, selectedCategory, executeTrade]
+    [selectedAsset, quote, selectedCategory, executeTrade, refetchPortfolio]
   );
 
   const handleDeposit = useCallback(async () => {
@@ -160,6 +172,9 @@ const DashboardPage = () => {
           timePeriod={timePeriod}
           onPeriodChange={handleTimePeriodChange}
           isLive={isLive}
+          liveData={liveData}
+          currentPrice={currentPrice}
+          selectedCategory={selectedCategory}
         />
 
         {/* Right Column - Trading Panel */}
