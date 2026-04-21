@@ -69,26 +69,36 @@ Trade Winner é uma plataforma de trading virtual com dashboard moderno para neg
 - Dashboard responsivo com 3 colunas
 - Integração com Finnhub API para dados de mercado
 - Integração com Supabase para persistência de dados
-- Gráfico de candlestick interativo
+- Gráfico de candlestick interativo + Live Chart (estilo IQ Option) via WebSocket
 - Sistema de trading virtual com portfolio
 - Modais de depósito e saque
+- Página "Ativos Adquiridos" com abas Posições + Histórico (21/04/2026)
+  - Busca por símbolo em ambas as abas
+  - Filtro por tipo de ativo nas Posições (Forex/Crypto/Ações/Index/Commodities)
+  - Filtro por ação no Histórico (Compra/Venda/Day Trade Alta/Day Trade Baixa)
+  - Cotação ao vivo em cada card de posição com cálculo de P/L
+- Correção do warning React setState-during-render em Login/Register (21/04/2026)
 
 ## Backlog (Features Futuras)
 
 ### P0 - Alta Prioridade
-- [ ] Histórico de trades no dashboard
-- [ ] Visualização do portfolio atual
+- [x] Histórico de trades (implementado como aba em Ativos Adquiridos)
+- [x] Visualização do portfolio atual
 
 ### P1 - Média Prioridade
 - [ ] Alertas de preço
 - [ ] Stop Loss e Take Profit
 - [ ] Gráficos de indicadores técnicos (RSI, MACD, etc.)
+- [ ] Paginação server-side no histórico de trades (hoje limitado a 100)
+- [ ] USD/BRL via endpoint live em vez de constante 5.05
 
 ### P2 - Baixa Prioridade
 - [ ] Tema claro opcional
 - [ ] Notificações push
 - [ ] Ranking de traders
 - [ ] Integração com redes sociais
+- [ ] Conectar provedor real de WebSocket (atualmente simulado)
+- [ ] Refatorar AcquiredAssetsPage.jsx em subcomponentes separados
 
 ## Credenciais de Teste
 - **Email**: trader@teste.com
