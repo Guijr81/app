@@ -7,7 +7,7 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 import uuid
 from datetime import datetime, timezone, timedelta
 import finnhub
@@ -62,6 +62,11 @@ class TradeRequest(BaseModel):
     quantity: float
     price: float
     action: str
+    # Optional day-trade metadata
+    mode: Optional[str] = None  # "binary" | "cfd"
+    expiry_seconds: Optional[int] = None  # for binary options
+    take_profit: Optional[float] = None  # for CFD
+    stop_loss: Optional[float] = None  # for CFD
 
 class DepositRequest(BaseModel):
     method: str
@@ -395,7 +400,7 @@ async def get_ws_token(user: Dict = Depends(get_current_user)):
 
 def create_trade_document(user_id: str, trade: TradeRequest, total_cost: float) -> Dict[str, Any]:
     """Create a trade document for database insertion."""
-    return {
+    doc = {
         "trade_id": f"trade_{uuid.uuid4().hex[:12]}",
         "user_id": user_id,
         "symbol": trade.symbol,
@@ -407,6 +412,34 @@ def create_trade_document(user_id: str, trade: TradeRequest, total_cost: float) 
         "status": "executed",
         "created_at": datetime.now(timezone.utc).isoformat()
     }
+    # Add optional day-trade metadata if provided
+    if trade.mode:
+        doc["mode"] = trade.mode
+    if trade.expiry_seconds is not None:
+        doc["expiry_seconds"] = trade.expiry_seconds
+    if trade.take_profit is not None:
+        doc["take_profit"] = trade.take_profit
+    if trade.stop_loss is not None:
+        doc["stop_loss"] = trade.stop_loss
+    return doc
+
+# Columns we will fall back to dropping if Supabase rejects them (schema not migrated yet)
+OPTIONAL_TRADE_COLUMNS = ("mode", "expiry_seconds", "take_profit", "stop_loss")
+
+def insert_trade_safe(trade_doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Insert a trade into Supabase. If optional columns don't exist yet, retry without them."""
+    try:
+        supabase.table("trades").insert(trade_doc).execute()
+        return trade_doc
+    except Exception as e:
+        msg = str(e).lower()
+        # Postgres/PostgREST emits messages like "column \"mode\" of relation ..." when missing
+        if any(col in msg for col in OPTIONAL_TRADE_COLUMNS):
+            logger.warning(f"Trade columns missing in schema, retrying without metadata: {e}")
+            cleaned = {k: v for k, v in trade_doc.items() if k not in OPTIONAL_TRADE_COLUMNS}
+            supabase.table("trades").insert(cleaned).execute()
+            return cleaned
+        raise
 
 def update_user_balance(user_id: str, new_balance: float):
     """Update user's balance in database."""
@@ -463,7 +496,7 @@ async def execute_trade(trade: TradeRequest, user: Dict = Depends(get_current_us
         update_user_balance(user_id, new_balance)
         
         trade_doc = create_trade_document(user_id, trade, total_cost)
-        supabase.table("trades").insert(trade_doc).execute()
+        trade_doc = insert_trade_safe(trade_doc)
         
         update_portfolio_buy(user_id, trade)
         
@@ -476,7 +509,7 @@ async def execute_trade(trade: TradeRequest, user: Dict = Depends(get_current_us
         update_user_balance(user_id, new_balance)
         
         trade_doc = create_trade_document(user_id, trade, total_cost)
-        supabase.table("trades").insert(trade_doc).execute()
+        trade_doc = insert_trade_safe(trade_doc)
         
         return {"message": "Venda executada com sucesso", "trade": trade_doc, "new_balance": new_balance}
     

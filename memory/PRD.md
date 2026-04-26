@@ -78,6 +78,25 @@ Trade Winner é uma plataforma de trading virtual com dashboard moderno para neg
   - Filtro por ação no Histórico (Compra/Venda/Day Trade Alta/Day Trade Baixa)
   - Cotação ao vivo em cada card de posição com cálculo de P/L
 - Correção do warning React setState-during-render em Login/Register (21/04/2026)
+- Relógio digital no header (HH:MM:SS · DD MMM AAAA) ao lado do logo TW (21/04/2026)
+- Live chart conectando ao Finnhub WebSocket (`wss://ws.finnhub.io`) com bootstrap inteligente, eixo de tempo HH:MM:SS visível e variação % corrigida (21/04/2026)
+- Modo Day Trade redesenhado (26/04/2026):
+  - Botão neon "Day Trade" em destaque (Subir/Descer ocultos por padrão)
+  - Painel overlay na coluna direita com 2 opções: Opções Binárias e CFD
+  - Opções Binárias: campo de valor + tempos (30s/1min/3min/5min/10min/15min) + Subir/Descer
+  - CFD: campo de valor + Take Profit + Stop Loss + Subir/Descer
+  - Botão Voltar em todas as etapas
+  - Trades salvos no Supabase via `POST /api/trade` com metadata opcional (mode/expiry_seconds/take_profit/stop_loss); backend tem fallback `insert_trade_safe` se colunas não existirem no schema
+
+## SQL recomendado (opcional — Supabase)
+```sql
+ALTER TABLE trades
+  ADD COLUMN IF NOT EXISTS mode text,
+  ADD COLUMN IF NOT EXISTS expiry_seconds integer,
+  ADD COLUMN IF NOT EXISTS take_profit numeric,
+  ADD COLUMN IF NOT EXISTS stop_loss numeric;
+```
+Sem este SQL os trades continuam sendo gravados normalmente, apenas sem a metadata Binary/CFD.
 
 ## Backlog (Features Futuras)
 

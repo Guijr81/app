@@ -1,38 +1,41 @@
+import { useState } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import { TrendingUp, TrendingDown } from "lucide-react";
+import {
+  TrendingUp,
+  TrendingDown,
+  Zap,
+  ArrowLeft,
+  Timer,
+  Target,
+  ShieldAlert,
+  CircleDollarSign,
+  BarChart3,
+} from "lucide-react";
 import { toast } from "sonner";
 
 // ====================== CONSTANTS ======================
 
 const USD_TO_BRL = 5.05;
 
+const BINARY_EXPIRIES = [
+  { value: 30, label: "30s" },
+  { value: 60, label: "1min" },
+  { value: 180, label: "3min" },
+  { value: 300, label: "5min" },
+  { value: 600, label: "10min" },
+  { value: 900, label: "15min" },
+];
+
 // ====================== HELPERS ======================
 
-/**
- * Format currency in BRL
- */
-const formatCurrency = (value) => {
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(value);
-};
+const formatCurrency = (value) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 
-/**
- * Format value in USD
- */
-const formatUSD = (value) => {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
-};
+const formatUSD = (value) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 
-/**
- * Validate trade quantity
- */
 const validateQuantity = (quantity, isFractional) => {
   const qty = parseFloat(quantity);
   if (isNaN(qty) || qty <= 0) {
@@ -44,18 +47,17 @@ const validateQuantity = (quantity, isFractional) => {
   return { valid: true, quantity: qty };
 };
 
-/**
- * Format display symbol
- */
-const formatSymbol = (symbol) => {
-  return symbol.replace("OANDA:", "").replace("BINANCE:", "");
+const validatePositive = (value, label) => {
+  const v = parseFloat(value);
+  if (isNaN(v) || v <= 0) return { valid: false, error: `${label} inválido` };
+  return { valid: true, value: v };
 };
+
+const formatSymbol = (symbol) =>
+  symbol.replace("OANDA:", "").replace("BINANCE:", "");
 
 // ====================== SUB-COMPONENTS ======================
 
-/**
- * Current Price Display
- */
 const CurrentPriceDisplay = ({ price, isCrypto }) => (
   <div className="p-3 bg-[#050B14] border border-[#1E293B]">
     <p className="text-xs text-[#94A3B8]">Preço Atual</p>
@@ -63,16 +65,11 @@ const CurrentPriceDisplay = ({ price, isCrypto }) => (
       {isCrypto ? formatUSD(price) : price.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
     </p>
     {isCrypto && (
-      <p className="text-sm font-mono text-[#64748B]">
-        {formatCurrency(price * USD_TO_BRL)}
-      </p>
+      <p className="text-sm font-mono text-[#64748B]">{formatCurrency(price * USD_TO_BRL)}</p>
     )}
   </div>
 );
 
-/**
- * Total Value Display
- */
 const TotalValueDisplay = ({ value, isCrypto }) => (
   <div className="p-3 bg-[#050B14] border border-[#1E293B]">
     <p className="text-xs text-[#94A3B8]">Valor Total</p>
@@ -80,16 +77,29 @@ const TotalValueDisplay = ({ value, isCrypto }) => (
       {isCrypto ? formatUSD(value) : formatCurrency(value)}
     </p>
     {isCrypto && (
-      <p className="text-sm font-mono text-[#64748B]">
-        {formatCurrency(value * USD_TO_BRL)}
-      </p>
+      <p className="text-sm font-mono text-[#64748B]">{formatCurrency(value * USD_TO_BRL)}</p>
     )}
   </div>
 );
 
-/**
- * Trade Buttons
- */
+const QuantityField = ({ value, onChange, isFractional, testId = "trade-quantity-input" }) => (
+  <div>
+    <Label className="text-[#94A3B8] text-xs">Quantidade</Label>
+    <Input
+      type="number"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={isFractional ? "0.00" : "Unidades"}
+      step={isFractional ? "0.01" : "1"}
+      className="bg-[#050B14] border-[#1E293B] text-white focus:border-[#48CAE4] rounded-none mt-1"
+      data-testid={testId}
+    />
+    <p className="text-xs text-[#94A3B8] mt-1">
+      {isFractional ? "Permite frações" : "Apenas unidades inteiras"}
+    </p>
+  </div>
+);
+
 const TradeButtons = ({ onBuy, onSell }) => (
   <div className="grid grid-cols-2 gap-2">
     <Button
@@ -112,29 +122,231 @@ const TradeButtons = ({ onBuy, onSell }) => (
 );
 
 /**
- * Day Trade Buttons
+ * Big neon Day Trade button
  */
-const DayTradeButtons = ({ onUp, onDown }) => (
-  <div className="pt-4 border-t border-[#1E293B]">
-    <p className="text-xs text-[#94A3B8] mb-3">Day Trade</p>
-    <div className="grid grid-cols-2 gap-2">
-      <Button
-        onClick={onUp}
-        className="bg-[#10B981] text-black hover:bg-[#059669] rounded-none font-bold uppercase py-3 flex items-center justify-center gap-2"
-        data-testid="day-trade-up-button"
-      >
-        <TrendingUp className="w-4 h-4" />
-        Subir
-      </Button>
-      <Button
-        onClick={onDown}
-        className="bg-[#F43F5E] text-white hover:bg-[#E11D48] rounded-none font-bold uppercase py-3 flex items-center justify-center gap-2"
-        data-testid="day-trade-down-button"
-      >
-        <TrendingDown className="w-4 h-4" />
-        Descer
-      </Button>
+const DayTradeButton = ({ onClick }) => (
+  <button
+    onClick={onClick}
+    data-testid="open-day-trade-button"
+    className="w-full mt-2 px-4 py-5 rounded-none bg-gradient-to-r from-[#06B6D4] via-[#48CAE4] to-[#22D3EE] text-[#031424] font-extrabold uppercase tracking-[0.18em] text-xl border border-[#48CAE4]/60 shadow-[0_0_22px_rgba(72,202,228,0.55),0_0_42px_rgba(34,211,238,0.35)] hover:shadow-[0_0_28px_rgba(72,202,228,0.85),0_0_60px_rgba(34,211,238,0.55)] hover:brightness-110 transition-all duration-200 flex items-center justify-center gap-3"
+  >
+    <Zap className="w-6 h-6 drop-shadow-[0_0_6px_rgba(255,255,255,0.9)]" />
+    Day Trade
+  </button>
+);
+
+const BackButton = ({ onClick }) => (
+  <Button
+    onClick={onClick}
+    variant="ghost"
+    data-testid="day-trade-back-button"
+    className="text-[#94A3B8] hover:text-[#48CAE4] hover:bg-transparent px-2 -ml-2"
+  >
+    <ArrowLeft className="w-4 h-4 mr-1" />
+    Voltar
+  </Button>
+);
+
+const UpDownButtons = ({ onUp, onDown, upTestId, downTestId }) => (
+  <div className="grid grid-cols-2 gap-2">
+    <Button
+      onClick={onUp}
+      data-testid={upTestId}
+      className="bg-[#10B981] text-black hover:bg-[#059669] rounded-none font-bold uppercase py-4 text-base flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(16,185,129,0.35)]"
+    >
+      <TrendingUp className="w-5 h-5" />
+      Subir
+    </Button>
+    <Button
+      onClick={onDown}
+      data-testid={downTestId}
+      className="bg-[#F43F5E] text-white hover:bg-[#E11D48] rounded-none font-bold uppercase py-4 text-base flex items-center justify-center gap-2 shadow-[0_0_18px_rgba(244,63,94,0.35)]"
+    >
+      <TrendingDown className="w-5 h-5" />
+      Descer
+    </Button>
+  </div>
+);
+
+// ====================== DAY TRADE PANELS ======================
+
+const DayTradeSelectPanel = ({ onPickBinary, onPickCfd, onBack }) => (
+  <div data-testid="day-trade-select-panel" className="space-y-4">
+    <div className="flex items-center justify-between">
+      <BackButton onClick={onBack} />
+      <span className="text-xs uppercase tracking-[0.2em] text-[#48CAE4]">Modo Day Trade</span>
     </div>
+
+    <div className="grid grid-cols-1 gap-3">
+      <button
+        onClick={onPickBinary}
+        data-testid="pick-binary-button"
+        className="group relative p-5 border border-[#48CAE4]/40 bg-gradient-to-br from-[#0A172A] to-[#031424] hover:border-[#48CAE4] hover:shadow-[0_0_24px_rgba(72,202,228,0.45)] transition-all text-left"
+      >
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-full bg-[#48CAE4]/15 flex items-center justify-center group-hover:bg-[#48CAE4]/30 transition-colors">
+            <Timer className="w-6 h-6 text-[#48CAE4]" />
+          </div>
+          <div>
+            <h4 className="text-lg font-bold text-[#F8FAFC]">Opções Binárias</h4>
+            <p className="text-xs text-[#94A3B8] mt-1">
+              Aposta em alta ou baixa em um tempo determinado
+            </p>
+          </div>
+        </div>
+      </button>
+
+      <button
+        onClick={onPickCfd}
+        data-testid="pick-cfd-button"
+        className="group relative p-5 border border-[#48CAE4]/40 bg-gradient-to-br from-[#0A172A] to-[#031424] hover:border-[#48CAE4] hover:shadow-[0_0_24px_rgba(72,202,228,0.45)] transition-all text-left"
+      >
+        <div className="flex items-center gap-4">
+          <div className="w-12 h-12 rounded-full bg-[#48CAE4]/15 flex items-center justify-center group-hover:bg-[#48CAE4]/30 transition-colors">
+            <BarChart3 className="w-6 h-6 text-[#48CAE4]" />
+          </div>
+          <div>
+            <h4 className="text-lg font-bold text-[#F8FAFC]">CFD</h4>
+            <p className="text-xs text-[#94A3B8] mt-1">
+              Contrato por diferença com Take Profit e Stop Loss
+            </p>
+          </div>
+        </div>
+      </button>
+    </div>
+  </div>
+);
+
+const BinaryPanel = ({
+  symbol,
+  price,
+  isCrypto,
+  isFractional,
+  amount,
+  onAmountChange,
+  expiry,
+  onExpiryChange,
+  onUp,
+  onDown,
+  onBack,
+}) => (
+  <div data-testid="binary-panel" className="space-y-4">
+    <div className="flex items-center justify-between">
+      <BackButton onClick={onBack} />
+      <span className="text-xs uppercase tracking-[0.2em] text-[#48CAE4]">
+        Opções Binárias · {symbol}
+      </span>
+    </div>
+
+    <CurrentPriceDisplay price={price} isCrypto={isCrypto} />
+
+    <QuantityField
+      value={amount}
+      onChange={onAmountChange}
+      isFractional={isFractional}
+      testId="binary-amount-input"
+    />
+
+    <div>
+      <Label className="text-[#94A3B8] text-xs flex items-center gap-1 mb-2">
+        <Timer className="w-3 h-3" /> Tempo de expiração
+      </Label>
+      <div className="grid grid-cols-3 gap-2">
+        {BINARY_EXPIRIES.map((opt) => {
+          const active = opt.value === expiry;
+          return (
+            <button
+              key={opt.value}
+              onClick={() => onExpiryChange(opt.value)}
+              data-testid={`binary-expiry-${opt.value}`}
+              className={`py-2 text-sm font-mono border transition-all ${
+                active
+                  ? "bg-[#48CAE4]/20 border-[#48CAE4] text-[#48CAE4] shadow-[0_0_12px_rgba(72,202,228,0.4)]"
+                  : "bg-[#050B14] border-[#1E293B] text-[#94A3B8] hover:border-[#48CAE4]/50"
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+
+    <UpDownButtons
+      onUp={onUp}
+      onDown={onDown}
+      upTestId="binary-up-button"
+      downTestId="binary-down-button"
+    />
+  </div>
+);
+
+const CfdPanel = ({
+  symbol,
+  price,
+  isCrypto,
+  isFractional,
+  amount,
+  onAmountChange,
+  takeProfit,
+  onTakeProfitChange,
+  stopLoss,
+  onStopLossChange,
+  onUp,
+  onDown,
+  onBack,
+}) => (
+  <div data-testid="cfd-panel" className="space-y-4">
+    <div className="flex items-center justify-between">
+      <BackButton onClick={onBack} />
+      <span className="text-xs uppercase tracking-[0.2em] text-[#48CAE4]">CFD · {symbol}</span>
+    </div>
+
+    <CurrentPriceDisplay price={price} isCrypto={isCrypto} />
+
+    <QuantityField
+      value={amount}
+      onChange={onAmountChange}
+      isFractional={isFractional}
+      testId="cfd-amount-input"
+    />
+
+    <div>
+      <Label className="text-[#94A3B8] text-xs flex items-center gap-1 mb-1">
+        <Target className="w-3 h-3 text-[#10B981]" /> Take Profit
+      </Label>
+      <Input
+        type="number"
+        value={takeProfit}
+        onChange={(e) => onTakeProfitChange(e.target.value)}
+        placeholder="Preço alvo"
+        step="0.01"
+        className="bg-[#050B14] border-[#1E293B] text-white focus:border-[#10B981] rounded-none"
+        data-testid="cfd-take-profit-input"
+      />
+    </div>
+
+    <div>
+      <Label className="text-[#94A3B8] text-xs flex items-center gap-1 mb-1">
+        <ShieldAlert className="w-3 h-3 text-[#F43F5E]" /> Stop Loss
+      </Label>
+      <Input
+        type="number"
+        value={stopLoss}
+        onChange={(e) => onStopLossChange(e.target.value)}
+        placeholder="Preço de proteção"
+        step="0.01"
+        className="bg-[#050B14] border-[#1E293B] text-white focus:border-[#F43F5E] rounded-none"
+        data-testid="cfd-stop-loss-input"
+      />
+    </div>
+
+    <UpDownButtons
+      onUp={onUp}
+      onDown={onDown}
+      upTestId="cfd-up-button"
+      downTestId="cfd-down-button"
+    />
   </div>
 );
 
@@ -148,9 +360,28 @@ const TradingPanel = ({
   onQuantityChange,
   onTrade,
 }) => {
+  // Day-trade view state machine: "normal" | "select" | "binary" | "cfd"
+  const [view, setView] = useState("normal");
+  const [dtAmount, setDtAmount] = useState("");
+  const [expiry, setExpiry] = useState(60);
+  const [takeProfit, setTakeProfit] = useState("");
+  const [stopLoss, setStopLoss] = useState("");
+
   const isFractional = ["forex", "crypto"].includes(selectedCategory);
   const isCrypto = selectedCategory === "crypto";
   const totalValue = parseFloat(tradeQuantity || 0) * (quote?.price || 0);
+
+  const resetDayTrade = () => {
+    setDtAmount("");
+    setTakeProfit("");
+    setStopLoss("");
+    setExpiry(60);
+  };
+
+  const goNormal = () => {
+    resetDayTrade();
+    setView("normal");
+  };
 
   const handleTrade = (action) => {
     const validation = validateQuantity(tradeQuantity, isFractional);
@@ -161,6 +392,44 @@ const TradingPanel = ({
     onTrade(action, validation.quantity);
   };
 
+  const handleBinaryTrade = (direction) => {
+    const v = validateQuantity(dtAmount, isFractional);
+    if (!v.valid) {
+      toast.error(v.error);
+      return;
+    }
+    onTrade(
+      direction === "up" ? "day_trade_up" : "day_trade_down",
+      v.quantity,
+      { mode: "binary", expiry_seconds: expiry }
+    );
+    setDtAmount("");
+  };
+
+  const handleCfdTrade = (direction) => {
+    const v = validateQuantity(dtAmount, isFractional);
+    if (!v.valid) {
+      toast.error(v.error);
+      return;
+    }
+    const tp = validatePositive(takeProfit, "Take Profit");
+    if (!tp.valid) {
+      toast.error(tp.error);
+      return;
+    }
+    const sl = validatePositive(stopLoss, "Stop Loss");
+    if (!sl.valid) {
+      toast.error(sl.error);
+      return;
+    }
+    onTrade(
+      direction === "up" ? "day_trade_up" : "day_trade_down",
+      v.quantity,
+      { mode: "cfd", take_profit: tp.value, stop_loss: sl.value }
+    );
+    setDtAmount("");
+  };
+
   if (!selectedAsset || !quote) {
     return (
       <div className="border border-[#1E293B] bg-[#0A172A]/50 p-4 flex items-center justify-center h-full">
@@ -169,44 +438,83 @@ const TradingPanel = ({
     );
   }
 
+  const symbolLabel = formatSymbol(selectedAsset.symbol);
+
+  // Day trade overlay views
+  if (view !== "normal") {
+    return (
+      <div
+        className="relative border border-[#48CAE4]/50 bg-[#0A172A]/95 backdrop-blur-md p-4 flex-1 shadow-[0_0_24px_rgba(72,202,228,0.18)]"
+        data-testid="day-trade-overlay"
+      >
+        {view === "select" && (
+          <DayTradeSelectPanel
+            onPickBinary={() => setView("binary")}
+            onPickCfd={() => setView("cfd")}
+            onBack={goNormal}
+          />
+        )}
+        {view === "binary" && (
+          <BinaryPanel
+            symbol={symbolLabel}
+            price={quote.price}
+            isCrypto={isCrypto}
+            isFractional={isFractional}
+            amount={dtAmount}
+            onAmountChange={setDtAmount}
+            expiry={expiry}
+            onExpiryChange={setExpiry}
+            onUp={() => handleBinaryTrade("up")}
+            onDown={() => handleBinaryTrade("down")}
+            onBack={() => setView("select")}
+          />
+        )}
+        {view === "cfd" && (
+          <CfdPanel
+            symbol={symbolLabel}
+            price={quote.price}
+            isCrypto={isCrypto}
+            isFractional={isFractional}
+            amount={dtAmount}
+            onAmountChange={setDtAmount}
+            takeProfit={takeProfit}
+            onTakeProfitChange={setTakeProfit}
+            stopLoss={stopLoss}
+            onStopLossChange={setStopLoss}
+            onUp={() => handleCfdTrade("up")}
+            onDown={() => handleCfdTrade("down")}
+            onBack={() => setView("select")}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // Normal view: buy/sell + neon Day Trade button (Subir/Descer hidden by default)
   return (
     <div className="border border-[#1E293B] bg-[#0A172A]/50 p-4 flex-1">
-      <h3 className="text-sm font-medium text-[#94A3B8] mb-4">
-        Negociar {formatSymbol(selectedAsset.symbol)}
+      <h3 className="text-sm font-medium text-[#94A3B8] mb-4 flex items-center gap-1">
+        <CircleDollarSign className="w-4 h-4 text-[#48CAE4]" />
+        Negociar {symbolLabel}
       </h3>
 
       <div className="space-y-4">
         <CurrentPriceDisplay price={quote.price} isCrypto={isCrypto} />
 
-        <div>
-          <Label className="text-[#94A3B8] text-xs">Quantidade</Label>
-          <Input
-            type="number"
-            value={tradeQuantity}
-            onChange={(e) => onQuantityChange(e.target.value)}
-            placeholder={isFractional ? "0.00" : "Unidades"}
-            step={isFractional ? "0.01" : "1"}
-            className="bg-[#050B14] border-[#1E293B] text-white focus:border-[#48CAE4] rounded-none mt-1"
-            data-testid="trade-quantity-input"
-          />
-          <p className="text-xs text-[#94A3B8] mt-1">
-            {isFractional ? "Permite frações" : "Apenas unidades inteiras"}
-          </p>
-        </div>
+        <QuantityField
+          value={tradeQuantity}
+          onChange={onQuantityChange}
+          isFractional={isFractional}
+        />
 
-        {tradeQuantity && (
-          <TotalValueDisplay value={totalValue} isCrypto={isCrypto} />
-        )}
+        {tradeQuantity && <TotalValueDisplay value={totalValue} isCrypto={isCrypto} />}
 
         <TradeButtons
           onBuy={() => handleTrade("buy")}
           onSell={() => handleTrade("sell")}
         />
 
-        <DayTradeButtons
-          onUp={() => handleTrade("day_trade_up")}
-          onDown={() => handleTrade("day_trade_down")}
-        />
+        <DayTradeButton onClick={() => setView("select")} />
       </div>
     </div>
   );

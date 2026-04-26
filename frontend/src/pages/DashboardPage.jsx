@@ -111,7 +111,7 @@ const DashboardPage = () => {
   }, [isLive, currentPrice, quote]);
 
   const handleTrade = useCallback(
-    async (action, quantity) => {
+    async (action, quantity, extra = {}) => {
       if (!selectedAsset || !effectiveQuote) {
         toast.error("Selecione um ativo para negociar");
         return;
@@ -124,6 +124,7 @@ const DashboardPage = () => {
           quantity,
           price: effectiveQuote.price,
           action,
+          ...extra,
         });
         setTradeQuantity("");
         refetchPortfolio();
