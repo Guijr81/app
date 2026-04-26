@@ -11,6 +11,7 @@ import {
   useWallet,
   useLiveChart,
   usePortfolio,
+  useBinarySettle,
 } from "../hooks/useMarketData";
 
 // Components
@@ -58,6 +59,7 @@ const DashboardPage = () => {
   const { executeTrade } = useTrading(token, updateBalance);
   const { deposit, withdraw } = useWallet(token, updateBalance);
   const { refetch: refetchPortfolio } = usePortfolio(token);
+  const { settleBinary } = useBinarySettle(token, updateBalance);
 
   // Live chart data (WebSocket-based)
   const { liveData, currentPrice } = useLiveChart(
@@ -114,11 +116,11 @@ const DashboardPage = () => {
     async (action, quantity, extra = {}) => {
       if (!selectedAsset || !effectiveQuote) {
         toast.error("Selecione um ativo para negociar");
-        return;
+        return null;
       }
 
       try {
-        await executeTrade({
+        const response = await executeTrade({
           symbol: selectedAsset.symbol,
           asset_type: selectedCategory,
           quantity,
@@ -128,11 +130,13 @@ const DashboardPage = () => {
         });
         setTradeQuantity("");
         refetchPortfolio();
+        return response;
       } catch (err) {
         // Error already handled in hook with toast
         if (process.env.NODE_ENV === 'development') {
           console.error("Trade error:", err);
         }
+        return null;
       }
     },
     [selectedAsset, effectiveQuote, selectedCategory, executeTrade, refetchPortfolio]
@@ -230,6 +234,7 @@ const DashboardPage = () => {
             tradeQuantity={tradeQuantity}
             onQuantityChange={setTradeQuantity}
             onTrade={handleTrade}
+            onSettleBinary={settleBinary}
             balance={user?.balance}
           />
         </div>

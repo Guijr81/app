@@ -8,6 +8,7 @@ import {
   ArrowDownCircle,
   User,
   Briefcase,
+  History,
 } from "lucide-react";
 
 // Format currency helper
@@ -125,15 +126,25 @@ export const CategoryTabs = ({
         ))}
       </div>
 
-      {/* Acquired Assets Button */}
-      <Button
-        onClick={() => navigate("/ativos-adquiridos")}
-        className="bg-[#023E8A]/50 hover:bg-[#023E8A] text-[#48CAE4] hover:text-white border border-[#48CAE4]/30 rounded-none px-4 py-2 flex items-center gap-2 transition-all"
-        data-testid="acquired-assets-button"
-      >
-        <Briefcase className="w-4 h-4" />
-        <span className="font-medium">Ativos Adquiridos</span>
-      </Button>
+      {/* Acquired Assets + History Buttons */}
+      <div className="flex items-center gap-3">
+        <Button
+          onClick={() => navigate("/ativos-adquiridos")}
+          className="bg-[#023E8A]/50 hover:bg-[#023E8A] text-[#48CAE4] hover:text-white border border-[#48CAE4]/30 rounded-none px-4 py-2 flex items-center gap-2 transition-all"
+          data-testid="acquired-assets-button"
+        >
+          <Briefcase className="w-4 h-4" />
+          <span className="font-medium">Ativos Adquiridos</span>
+        </Button>
+        <Button
+          onClick={() => navigate("/historico")}
+          className="bg-[#023E8A]/50 hover:bg-[#023E8A] text-[#48CAE4] hover:text-white border border-[#48CAE4]/30 rounded-none px-4 py-2 flex items-center gap-2 transition-all"
+          data-testid="history-button"
+        >
+          <History className="w-4 h-4" />
+          <span className="font-medium">Histórico</span>
+        </Button>
+      </div>
     </div>
   );
 };

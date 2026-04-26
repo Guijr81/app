@@ -461,7 +461,6 @@ const AcquiredAssetsPage = () => {
   const navigate = useNavigate();
   const { user, token } = useAuth();
   const { positions, loading: positionsLoading } = usePortfolio(token);
-  const { trades, loading: tradesLoading } = useTradeHistory(token);
 
   const totalInvested = positions.reduce(
     (acc, pos) => acc + pos.quantity * pos.avg_price,
@@ -486,7 +485,7 @@ const AcquiredAssetsPage = () => {
               Ativos Adquiridos
             </h1>
             <p className="text-xs text-[#94A3B8]">
-              Seu portfólio e histórico de operações
+              Seu portfólio de investimentos
             </p>
           </div>
         </div>
@@ -513,45 +512,23 @@ const AcquiredAssetsPage = () => {
               </p>
             </div>
           </div>
+          <Button
+            data-testid="goto-history-from-acquired"
+            onClick={() => navigate("/historico")}
+            className="bg-[#023E8A]/50 hover:bg-[#023E8A] text-[#48CAE4] hover:text-white border border-[#48CAE4]/30 rounded-none px-4 py-2 flex items-center gap-2"
+          >
+            <History className="w-4 h-4" />
+            Histórico
+          </Button>
         </div>
       </header>
 
       <main className="p-6">
-        <Tabs defaultValue="positions" className="w-full">
-          <TabsList
-            data-testid="acquired-tabs"
-            className="bg-[#0A172A] border border-[#1E293B] h-10"
-          >
-            <TabsTrigger
-              value="positions"
-              data-testid="tab-positions"
-              className="data-[state=active]:bg-[#023E8A] data-[state=active]:text-white text-[#94A3B8] gap-2"
-            >
-              <Briefcase className="w-4 h-4" />
-              Posições ({positions.length})
-            </TabsTrigger>
-            <TabsTrigger
-              value="history"
-              data-testid="tab-history"
-              className="data-[state=active]:bg-[#023E8A] data-[state=active]:text-white text-[#94A3B8] gap-2"
-            >
-              <History className="w-4 h-4" />
-              Histórico ({trades.length})
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="positions" className="mt-6">
-            <PositionsTab
-              positions={positions}
-              loading={positionsLoading}
-              onGoToDashboard={() => navigate("/")}
-            />
-          </TabsContent>
-
-          <TabsContent value="history" className="mt-6">
-            <HistoryTab trades={trades} loading={tradesLoading} />
-          </TabsContent>
-        </Tabs>
+        <PositionsTab
+          positions={positions}
+          loading={positionsLoading}
+          onGoToDashboard={() => navigate("/")}
+        />
       </main>
     </div>
   );

@@ -525,6 +525,72 @@ async def get_trades(user: Dict = Depends(get_current_user)):
     result = supabase.table("trades").select("*").eq("user_id", user["user_id"]).order("created_at", desc=True).limit(100).execute()
     return {"trades": result.data or []}
 
+# ====================== BINARY OPTIONS ======================
+
+BINARY_PAYOUT_RATIO = 0.85  # 85% profit on a winning binary trade
+
+class BinarySettleRequest(BaseModel):
+    trade_id: str
+    symbol: str
+    asset_type: str
+    direction: str  # "up" | "down"
+    entry_price: float
+    exit_price: float
+    investment: float
+
+@api_router.post("/trade/binary/settle")
+async def settle_binary(req: BinarySettleRequest, user: Dict = Depends(get_current_user)):
+    """Settle a binary option after the countdown expires.
+    On win: credits investment * (1 + payout_ratio) back to balance.
+    On loss: balance unchanged (investment was already deducted on open).
+    Saves a settlement row in the trades table.
+    """
+    user_id = user["user_id"]
+    balance = user.get("balance", 0)
+
+    if req.direction == "up":
+        won = req.exit_price > req.entry_price
+    elif req.direction == "down":
+        won = req.exit_price < req.entry_price
+    else:
+        raise HTTPException(status_code=400, detail="Direção inválida")
+
+    if won:
+        payout = req.investment * (1 + BINARY_PAYOUT_RATIO)
+        profit = req.investment * BINARY_PAYOUT_RATIO
+        new_balance = balance + payout
+    else:
+        payout = 0.0
+        profit = -req.investment
+        new_balance = balance
+
+    update_user_balance(user_id, new_balance)
+
+    settle_doc = {
+        "trade_id": f"settle_{uuid.uuid4().hex[:12]}",
+        "user_id": user_id,
+        "symbol": req.symbol,
+        "asset_type": req.asset_type,
+        "quantity": 1,
+        "price": req.exit_price,
+        "total": profit,  # signed: + on win, - on loss
+        "action": "binary_win" if won else "binary_loss",
+        "status": "won" if won else "lost",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        supabase.table("trades").insert(settle_doc).execute()
+    except Exception as e:
+        logger.warning(f"Could not save settlement row: {e}")
+
+    return {
+        "result": "win" if won else "loss",
+        "profit": round(profit, 2),
+        "payout": round(payout, 2),
+        "new_balance": round(new_balance, 2),
+        "settlement": settle_doc,
+    }
+
 # ====================== WALLET ROUTES ======================
 
 def create_transaction_document(user_id: str, type_: str, method: str, amount: float) -> Dict[str, Any]:

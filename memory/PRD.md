@@ -87,6 +87,17 @@ Trade Winner é uma plataforma de trading virtual com dashboard moderno para neg
   - CFD: campo de valor + Take Profit + Stop Loss + Subir/Descer
   - Botão Voltar em todas as etapas
   - Trades salvos no Supabase via `POST /api/trade` com metadata opcional (mode/expiry_seconds/take_profit/stop_loss); backend tem fallback `insert_trade_safe` se colunas não existirem no schema
+- Histórico de Operações como página dedicada `/historico` (26/04/2026):
+  - Botão "Histórico" no header ao lado de "Ativos Adquiridos"
+  - Lista vertical com Horário, Ativo, Tipo, Valor Investido, Resultado, Lucro/Prejuízo
+  - Tabs removidas de Ativos Adquiridos (apenas Posições agora)
+  - Busca por símbolo + filtro por ação
+- Opções Binárias com countdown e payout automático (26/04/2026):
+  - Endpoint `POST /api/trade/binary/settle` calcula resultado, atualiza saldo e grava `binary_win`/`binary_loss` no Supabase
+  - Payout 85% sobre o investimento ao ganhar; perda total ao errar a direção
+  - Countdown grande visível durante a aposta com preço de entrada vs preço atual ao vivo (Finnhub WS)
+  - Modal de resultado: trofeu verde "Você ganhou! +R$ X,XX" ou X vermelho "Você perdeu -R$ X,XX"
+  - Auto-reset do formulário após "Continuar" (limpa valor e desmarca tempo)
 
 ## SQL recomendado (opcional — Supabase)
 ```sql

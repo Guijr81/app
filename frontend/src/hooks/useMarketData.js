@@ -253,6 +253,39 @@ export const useWallet = (token, onBalanceUpdate) => {
   return { deposit, withdraw, loading };
 };
 
+/**
+ * Hook for settling a binary option after the countdown expires
+ */
+export const useBinarySettle = (token, onBalanceUpdate) => {
+  const [loading, setLoading] = useState(false);
+  const tokenRef = useRef(token);
+  const callbackRef = useRef(onBalanceUpdate);
+
+  useEffect(() => {
+    tokenRef.current = token;
+    callbackRef.current = onBalanceUpdate;
+  }, [token, onBalanceUpdate]);
+
+  const settleBinary = useCallback(async (payload) => {
+    setLoading(true);
+    try {
+      const response = await axios.post(`${API}/trade/binary/settle`, payload, {
+        headers: { Authorization: `Bearer ${tokenRef.current}` },
+      });
+      callbackRef.current?.(response.data.new_balance);
+      return response.data;
+    } catch (err) {
+      const message = err.response?.data?.detail || "Erro ao liquidar operação";
+      toast.error(message);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { settleBinary, loading };
+};
+
 // ====================== LIVE CHART HELPERS ======================
 
 /**

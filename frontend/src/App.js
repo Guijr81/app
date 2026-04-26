@@ -6,6 +6,7 @@ import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import AcquiredAssetsPage from "./pages/AcquiredAssetsPage";
+import HistoryPage from "./pages/HistoryPage";
 
 // ====================== CONSTANTS ======================
 
@@ -190,6 +191,14 @@ function App() {
             element={
               <ProtectedRoute>
                 <AcquiredAssetsPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/historico"
+            element={
+              <ProtectedRoute>
+                <HistoryPage />
               </ProtectedRoute>
             }
           />

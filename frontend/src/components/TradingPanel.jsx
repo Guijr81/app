@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -12,6 +12,8 @@ import {
   ShieldAlert,
   CircleDollarSign,
   BarChart3,
+  Trophy,
+  XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -135,12 +137,13 @@ const DayTradeButton = ({ onClick }) => (
   </button>
 );
 
-const BackButton = ({ onClick }) => (
+const BackButton = ({ onClick, disabled }) => (
   <Button
     onClick={onClick}
     variant="ghost"
+    disabled={disabled}
     data-testid="day-trade-back-button"
-    className="text-[#94A3B8] hover:text-[#48CAE4] hover:bg-transparent px-2 -ml-2"
+    className="text-[#94A3B8] hover:text-[#48CAE4] hover:bg-transparent px-2 -ml-2 disabled:opacity-30 disabled:cursor-not-allowed"
   >
     <ArrowLeft className="w-4 h-4 mr-1" />
     Voltar
@@ -229,10 +232,11 @@ const BinaryPanel = ({
   onUp,
   onDown,
   onBack,
+  disabled,
 }) => (
   <div data-testid="binary-panel" className="space-y-4">
     <div className="flex items-center justify-between">
-      <BackButton onClick={onBack} />
+      <BackButton onClick={onBack} disabled={disabled} />
       <span className="text-xs uppercase tracking-[0.2em] text-[#48CAE4]">
         Opções Binárias · {symbol}
       </span>
@@ -280,6 +284,158 @@ const BinaryPanel = ({
     />
   </div>
 );
+
+// ====================== BINARY COUNTDOWN ======================
+
+const formatCountdown = (sec) => {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+};
+
+const BinaryCountdown = ({
+  symbol,
+  direction,
+  entryPrice,
+  currentPrice,
+  remaining,
+  total,
+  investment,
+  isCrypto,
+}) => {
+  const isUp = direction === "up";
+  const progress = total > 0 ? ((total - remaining) / total) * 100 : 0;
+  const liveDelta = currentPrice - entryPrice;
+  const winning = isUp ? liveDelta > 0 : liveDelta < 0;
+  const formatPrice = (p) =>
+    isCrypto
+      ? p.toLocaleString("en-US", { style: "currency", currency: "USD" })
+      : p.toLocaleString("pt-BR", { minimumFractionDigits: 2 });
+
+  return (
+    <div data-testid="binary-countdown" className="space-y-5">
+      <div className="text-center">
+        <p className="text-xs uppercase tracking-[0.2em] text-[#48CAE4]">
+          Operação em andamento
+        </p>
+        <p className="font-mono text-sm text-[#94A3B8] mt-1">{symbol}</p>
+      </div>
+
+      <div className={`relative p-6 border-2 ${isUp ? "border-[#10B981]" : "border-[#F43F5E]"} bg-[#050B14] rounded-none flex flex-col items-center`}>
+        <div
+          className={`flex items-center gap-2 text-base font-bold uppercase tracking-wide ${
+            isUp ? "text-[#10B981]" : "text-[#F43F5E]"
+          }`}
+        >
+          {isUp ? <TrendingUp className="w-5 h-5" /> : <TrendingDown className="w-5 h-5" />}
+          {isUp ? "Subir" : "Descer"}
+        </div>
+
+        <p
+          data-testid="binary-countdown-timer"
+          className="text-6xl font-mono font-extrabold text-[#F8FAFC] my-4 tabular-nums"
+          style={{ textShadow: "0 0 22px rgba(72,202,228,0.45)" }}
+        >
+          {formatCountdown(remaining)}
+        </p>
+
+        <div className="w-full h-1 bg-[#1E293B] overflow-hidden">
+          <div
+            className={`h-full transition-all duration-1000 ${
+              isUp ? "bg-[#10B981]" : "bg-[#F43F5E]"
+            }`}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 text-center">
+        <div className="border border-[#1E293B] bg-[#0A172A] p-3">
+          <p className="text-[0.65rem] uppercase tracking-wider text-[#64748B]">
+            Preço de entrada
+          </p>
+          <p className="font-mono text-sm text-[#F8FAFC] mt-1">{formatPrice(entryPrice)}</p>
+        </div>
+        <div className="border border-[#1E293B] bg-[#0A172A] p-3">
+          <p className="text-[0.65rem] uppercase tracking-wider text-[#64748B]">
+            Preço atual
+          </p>
+          <p
+            className={`font-mono text-sm mt-1 ${
+              winning ? "text-[#10B981]" : "text-[#F43F5E]"
+            }`}
+          >
+            {formatPrice(currentPrice)}
+          </p>
+        </div>
+      </div>
+
+      <div className="text-center text-xs text-[#94A3B8]">
+        Investimento:{" "}
+        <span className="font-mono text-[#48CAE4]">${investment.toFixed(2)}</span>
+      </div>
+    </div>
+  );
+};
+
+// ====================== BINARY RESULT ======================
+
+const BinaryResult = ({ result, profitBRL, onContinue }) => {
+  const isWin = result === "win";
+  return (
+    <div
+      data-testid="binary-result"
+      className="flex flex-col items-center justify-center text-center py-8 space-y-6"
+    >
+      {isWin ? (
+        <Trophy
+          className="w-20 h-20 text-[#10B981]"
+          style={{ filter: "drop-shadow(0 0 16px rgba(16,185,129,0.7))" }}
+        />
+      ) : (
+        <XCircle
+          className="w-20 h-20 text-[#F43F5E]"
+          style={{ filter: "drop-shadow(0 0 16px rgba(244,63,94,0.7))" }}
+        />
+      )}
+
+      <div className="space-y-2">
+        <h2
+          className={`text-3xl font-extrabold uppercase tracking-wide ${
+            isWin ? "text-[#10B981]" : "text-[#F43F5E]"
+          }`}
+        >
+          {isWin ? "Você ganhou!" : "Você perdeu"}
+        </h2>
+        <p
+          data-testid="binary-result-amount"
+          className={`text-4xl font-mono font-bold ${
+            isWin ? "text-[#10B981]" : "text-[#F43F5E]"
+          }`}
+          style={{
+            textShadow: isWin
+              ? "0 0 18px rgba(16,185,129,0.55)"
+              : "0 0 18px rgba(244,63,94,0.55)",
+          }}
+        >
+          {profitBRL >= 0 ? "+" : ""}
+          {new Intl.NumberFormat("pt-BR", {
+            style: "currency",
+            currency: "BRL",
+          }).format(profitBRL)}
+        </p>
+      </div>
+
+      <Button
+        onClick={onContinue}
+        data-testid="binary-result-continue"
+        className="bg-[#023E8A] hover:bg-[#00B4D8] text-white rounded-none px-8 py-3 font-bold uppercase tracking-wider"
+      >
+        Continuar
+      </Button>
+    </div>
+  );
+};
 
 const CfdPanel = ({
   symbol,
@@ -352,6 +508,9 @@ const CfdPanel = ({
 
 // ====================== MAIN COMPONENT ======================
 
+// USD to BRL for displaying BRL values in the result modal
+const PROFIT_USD_TO_BRL = 5.05;
+
 const TradingPanel = ({
   selectedAsset,
   quote,
@@ -359,13 +518,30 @@ const TradingPanel = ({
   tradeQuantity,
   onQuantityChange,
   onTrade,
+  onSettleBinary,
 }) => {
   // Day-trade view state machine: "normal" | "select" | "binary" | "cfd"
   const [view, setView] = useState("normal");
+  // Binary sub-phase: "form" | "running" | "result"
+  const [binaryPhase, setBinaryPhase] = useState("form");
   const [dtAmount, setDtAmount] = useState("");
   const [expiry, setExpiry] = useState(60);
   const [takeProfit, setTakeProfit] = useState("");
   const [stopLoss, setStopLoss] = useState("");
+
+  // Binary trade-in-flight state
+  const [binaryTrade, setBinaryTrade] = useState(null);
+  const [remaining, setRemaining] = useState(0);
+  const [resultData, setResultData] = useState(null); // {result, profit_usd}
+
+  // Latest live price ref so the timer callback always reads the freshest value
+  const livePriceRef = useRef(quote?.price || 0);
+  useEffect(() => {
+    if (quote?.price) livePriceRef.current = quote.price;
+  }, [quote?.price]);
+
+  // Guard so each binary trade settles exactly once even under StrictMode double-invocation
+  const settledRef = useRef(null);
 
   const isFractional = ["forex", "crypto"].includes(selectedCategory);
   const isCrypto = selectedCategory === "crypto";
@@ -376,11 +552,25 @@ const TradingPanel = ({
     setTakeProfit("");
     setStopLoss("");
     setExpiry(60);
+    setBinaryPhase("form");
+    setBinaryTrade(null);
+    setRemaining(0);
+    setResultData(null);
   };
 
   const goNormal = () => {
     resetDayTrade();
     setView("normal");
+  };
+
+  // Auto-reset the binary form (clears value + deselects expiry) and returns to form
+  const resetBinaryForm = () => {
+    setDtAmount("");
+    setExpiry(60);
+    setBinaryPhase("form");
+    setBinaryTrade(null);
+    setRemaining(0);
+    setResultData(null);
   };
 
   const handleTrade = (action) => {
@@ -392,19 +582,78 @@ const TradingPanel = ({
     onTrade(action, validation.quantity);
   };
 
-  const handleBinaryTrade = (direction) => {
+  const handleBinaryStart = async (direction) => {
     const v = validateQuantity(dtAmount, isFractional);
     if (!v.valid) {
       toast.error(v.error);
       return;
     }
-    onTrade(
-      direction === "up" ? "day_trade_up" : "day_trade_down",
-      v.quantity,
-      { mode: "binary", expiry_seconds: expiry }
-    );
-    setDtAmount("");
+    if (!quote?.price) return;
+
+    const action = direction === "up" ? "day_trade_up" : "day_trade_down";
+    const entryPrice = quote.price;
+    const investment = v.quantity * entryPrice;
+
+    const response = await onTrade(action, v.quantity, {
+      mode: "binary",
+      expiry_seconds: expiry,
+    });
+    if (!response || !response.trade) return; // toast already shown on error
+
+    setBinaryTrade({
+      trade_id: response.trade.trade_id,
+      symbol: selectedAsset.symbol,
+      asset_type: selectedCategory,
+      direction,
+      entry_price: entryPrice,
+      investment,
+      expiry,
+    });
+    setRemaining(expiry);
+    setBinaryPhase("running");
   };
+
+  // Countdown effect: ticks every second while running, settles on 0
+  useEffect(() => {
+    if (binaryPhase !== "running" || !binaryTrade) return;
+
+    const settleNow = async () => {
+      // Idempotency: ensure we settle a given trade only once
+      if (settledRef.current === binaryTrade.trade_id) return;
+      settledRef.current = binaryTrade.trade_id;
+
+      const exitPrice = livePriceRef.current || binaryTrade.entry_price;
+      try {
+        const settle = await onSettleBinary({
+          trade_id: binaryTrade.trade_id,
+          symbol: binaryTrade.symbol,
+          asset_type: binaryTrade.asset_type,
+          direction: binaryTrade.direction,
+          entry_price: binaryTrade.entry_price,
+          exit_price: exitPrice,
+          investment: binaryTrade.investment,
+        });
+        setResultData({ result: settle.result, profit: settle.profit });
+        setBinaryPhase("result");
+      } catch (e) {
+        // toast already shown by hook
+        resetBinaryForm();
+      }
+    };
+
+    const id = setInterval(() => {
+      setRemaining((prev) => {
+        if (prev <= 1) {
+          clearInterval(id);
+          settleNow();
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(id);
+  }, [binaryPhase, binaryTrade, onSettleBinary]);
 
   const handleCfdTrade = (direction) => {
     const v = validateQuantity(dtAmount, isFractional);
@@ -442,6 +691,48 @@ const TradingPanel = ({
 
   // Day trade overlay views
   if (view !== "normal") {
+    const renderBinary = () => {
+      if (binaryPhase === "running" && binaryTrade) {
+        return (
+          <BinaryCountdown
+            symbol={symbolLabel}
+            direction={binaryTrade.direction}
+            entryPrice={binaryTrade.entry_price}
+            currentPrice={quote.price}
+            remaining={remaining}
+            total={binaryTrade.expiry}
+            investment={binaryTrade.investment}
+            isCrypto={isCrypto}
+          />
+        );
+      }
+      if (binaryPhase === "result" && resultData) {
+        const profitBRL = (resultData.profit || 0) * PROFIT_USD_TO_BRL;
+        return (
+          <BinaryResult
+            result={resultData.result}
+            profitBRL={profitBRL}
+            onContinue={resetBinaryForm}
+          />
+        );
+      }
+      return (
+        <BinaryPanel
+          symbol={symbolLabel}
+          price={quote.price}
+          isCrypto={isCrypto}
+          isFractional={isFractional}
+          amount={dtAmount}
+          onAmountChange={setDtAmount}
+          expiry={expiry}
+          onExpiryChange={setExpiry}
+          onUp={() => handleBinaryStart("up")}
+          onDown={() => handleBinaryStart("down")}
+          onBack={() => setView("select")}
+        />
+      );
+    };
+
     return (
       <div
         className="relative border border-[#48CAE4]/50 bg-[#0A172A]/95 backdrop-blur-md p-4 flex-1 shadow-[0_0_24px_rgba(72,202,228,0.18)]"
@@ -454,21 +745,7 @@ const TradingPanel = ({
             onBack={goNormal}
           />
         )}
-        {view === "binary" && (
-          <BinaryPanel
-            symbol={symbolLabel}
-            price={quote.price}
-            isCrypto={isCrypto}
-            isFractional={isFractional}
-            amount={dtAmount}
-            onAmountChange={setDtAmount}
-            expiry={expiry}
-            onExpiryChange={setExpiry}
-            onUp={() => handleBinaryTrade("up")}
-            onDown={() => handleBinaryTrade("down")}
-            onBack={() => setView("select")}
-          />
-        )}
+        {view === "binary" && renderBinary()}
         {view === "cfd" && (
           <CfdPanel
             symbol={symbolLabel}
