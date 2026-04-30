@@ -3,6 +3,16 @@ import axios from "axios";
 import { API } from "../App";
 import { toast } from "sonner";
 
+// ====================== DEV LOGGING ======================
+
+// Dev-only logger so production builds don't ship console noise.
+const devLog = (...args) => {
+  if (process.env.NODE_ENV === "development") console.log(...args);
+};
+const devWarn = (...args) => {
+  if (process.env.NODE_ENV === "development") console.warn(...args);
+};
+
 // ====================== CONSTANTS ======================
 
 const BASE_PRICES = {
@@ -48,7 +58,7 @@ export const useAssets = (category) => {
         }
       } catch (err) {
         if (isMounted) {
-          console.error("Error fetching assets:", err);
+          devWarn("Error fetching assets:", err);
           toast.error("Erro ao carregar ativos");
           setAssets([]);
         }
@@ -92,7 +102,7 @@ export const useQuote = (symbol, isLive = false) => {
       );
       setQuote(response.data);
     } catch (err) {
-      console.error("Error fetching quote:", err);
+      devWarn("Error fetching quote:", err);
     }
   }, []);
 
@@ -143,7 +153,7 @@ export const useCandles = (symbol, resolution, isLive = false) => {
           setCandles(response.data.candles);
         }
       } catch (err) {
-        console.error("Error fetching candles:", err);
+        devWarn("Error fetching candles:", err);
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -338,6 +348,47 @@ const isFinnhubWsSupported = (symbol) => {
   return true;
 };
 
+// Fetch the latest backend quote and return its price, or null on failure
+const fetchQuotePrice = async (symbol) => {
+  try {
+    const r = await axios.get(`${API}/market/quote/${encodeURIComponent(symbol)}`);
+    return r.data?.price ?? null;
+  } catch (err) {
+    devWarn("Quote fetch failed:", err?.message);
+    return null;
+  }
+};
+
+// Fetch the WS token from the backend (auth required)
+const fetchWsToken = async (authToken) => {
+  try {
+    const r = await axios.get(`${API}/market/ws-token`, {
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    return r.data?.token ?? null;
+  } catch (err) {
+    devWarn("Could not fetch WS token, using polling fallback");
+    return null;
+  }
+};
+
+// Extract the latest trade price for the given symbol from a Finnhub WS message
+const extractTradePrice = (rawData, symbol) => {
+  let msg;
+  try {
+    msg = JSON.parse(rawData);
+  } catch {
+    return null;
+  }
+  if (msg.type !== "trade" || !Array.isArray(msg.data) || msg.data.length === 0) {
+    return null;
+  }
+  const trades = msg.data.filter((t) => t.s === symbol);
+  if (trades.length === 0) return null;
+  const latest = trades[trades.length - 1];
+  return typeof latest.p === "number" && latest.p > 0 ? latest.p : null;
+};
+
 /**
  * Hook for live chart data (Finnhub WebSocket + real backend quote polling, IQ Option style)
  */
@@ -368,14 +419,12 @@ export const useLiveChart = (symbol, category, isLive, authToken) => {
         reconnectTimeoutRef.current = null;
       }
       setLiveData([]);
-      return;
+      return undefined;
     }
 
     const fallbackPrice = BASE_PRICES[symbol] || Math.random() * 500 + 50;
-    let cancelled = false;
-    let hasRealPrice = false;
+    const state = { cancelled: false, hasRealPrice: false };
 
-    // Helper to bootstrap chart with a given starting price
     const bootstrapChart = (startPrice) => {
       currentPriceRef.current = startPrice;
       targetPriceRef.current = startPrice;
@@ -386,42 +435,13 @@ export const useLiveChart = (symbol, category, isLive, authToken) => {
       lastUpdateRef.current = Date.now();
     };
 
-    // Bootstrap immediately with fallback so chart renders without delay
-    bootstrapChart(fallbackPrice);
-
-    // Then fetch the real price and re-bootstrap if very different (>2%)
-    const bootstrapWithRealPrice = async () => {
-      try {
-        const response = await axios.get(
-          `${API}/market/quote/${encodeURIComponent(symbol)}`
-        );
-        const realPrice = response.data?.price;
-        if (!cancelled && realPrice) {
-          targetPriceRef.current = realPrice;
-          const drift = Math.abs(realPrice - fallbackPrice) / fallbackPrice;
-          if (drift > 0.02) {
-            bootstrapChart(realPrice);
-          }
-        }
-      } catch (err) {
-        if (process.env.NODE_ENV === "development") {
-          console.warn("Initial quote fetch failed:", err?.message);
-        }
-      }
-    };
-    bootstrapWithRealPrice();
-
-    // Add new price point
     const addPricePoint = (price) => {
       const now = Date.now();
       const newTime = Math.floor(now / 1000);
+      const lastEntry = priceHistoryRef.current[priceHistoryRef.current.length - 1];
+      const lastTime = lastEntry ? Math.floor(lastEntry.time / 1000) : -1;
 
-      // Check for duplicate timestamps
-      const existingTimes = new Set(
-        priceHistoryRef.current.map((p) => Math.floor(p.time / 1000))
-      );
-
-      if (!existingTimes.has(newTime)) {
+      if (lastTime !== newTime) {
         const newPoint = { time: now, value: price };
         priceHistoryRef.current = [
           ...priceHistoryRef.current.slice(-MAX_PRICE_HISTORY_POINTS),
@@ -432,7 +452,18 @@ export const useLiveChart = (symbol, category, isLive, authToken) => {
       setCurrentPrice(price);
     };
 
-    // Smooth update interval - gently converges to target (real) price
+    // 1) Bootstrap immediately with fallback so chart renders without delay
+    bootstrapChart(fallbackPrice);
+
+    // 2) Replace fallback with the real backend quote if it differs significantly
+    fetchQuotePrice(symbol).then((realPrice) => {
+      if (state.cancelled || !realPrice) return;
+      targetPriceRef.current = realPrice;
+      const drift = Math.abs(realPrice - fallbackPrice) / fallbackPrice;
+      if (drift > 0.02) bootstrapChart(realPrice);
+    });
+
+    // 3) Smooth interpolation between current and target price
     const updateInterval = setInterval(() => {
       const newPrice = generateSmoothPrice(
         currentPriceRef.current,
@@ -444,45 +475,28 @@ export const useLiveChart = (symbol, category, isLive, authToken) => {
       addPricePoint(newPrice);
     }, LIVE_UPDATE_INTERVAL_MS);
 
-    // Poll real backend quote to anchor the chart on real market data
-    const pollRealQuote = async () => {
-      try {
-        const response = await axios.get(
-          `${API}/market/quote/${encodeURIComponent(symbol)}`
-        );
-        if (!cancelled && response.data?.price) {
-          targetPriceRef.current = response.data.price;
-        }
-      } catch (err) {
-        // Ignore transient errors - simulation keeps chart moving
-        if (process.env.NODE_ENV === "development") {
-          console.warn("Quote poll failed:", err?.message);
-        }
+    // 4) Periodically refresh the target price from the backend (REST polling)
+    const quoteInterval = setInterval(async () => {
+      const p = await fetchQuotePrice(symbol);
+      if (!state.cancelled && p) targetPriceRef.current = p;
+    }, REAL_PRICE_POLL_INTERVAL_MS);
+
+    // 5) Connect to Finnhub WebSocket for real-time trade ticks
+    const handleWsMessage = (event) => {
+      const finnhubSymbol = toFinnhubSymbol(symbol);
+      const price = extractTradePrice(event.data, finnhubSymbol);
+      if (price === null) return;
+      targetPriceRef.current = price;
+      if (!state.hasRealPrice) {
+        state.hasRealPrice = true;
+        bootstrapChart(price);
       }
     };
-    const quoteInterval = setInterval(pollRealQuote, REAL_PRICE_POLL_INTERVAL_MS);
 
-    // Connect to Finnhub WebSocket for real-time trade ticks
-    // Protocol: https://finnhub.io/docs/api/websocket-trades
-    //   -> subscribe:   {"type":"subscribe","symbol":"AAPL"}
-    //   <- trade event: {"type":"trade","data":[{"p":price,"s":"AAPL","t":timestamp,"v":volume}, ...]}
-    //   <- ping keepalive: {"type":"ping"}
-    const connectFinnhubWs = async () => {
+    const setupWebSocket = async () => {
       if (!isFinnhubWsSupported(symbol) || !authTokenRef.current) return;
-
-      let wsToken;
-      try {
-        const tokenRes = await axios.get(`${API}/market/ws-token`, {
-          headers: { Authorization: `Bearer ${authTokenRef.current}` },
-        });
-        wsToken = tokenRes.data?.token;
-      } catch (err) {
-        if (process.env.NODE_ENV === "development") {
-          console.warn("Could not fetch WS token, using polling fallback");
-        }
-        return;
-      }
-      if (!wsToken || cancelled) return;
+      const wsToken = await fetchWsToken(authTokenRef.current);
+      if (!wsToken || state.cancelled) return;
 
       try {
         const ws = new WebSocket(`wss://ws.finnhub.io?token=${wsToken}`);
@@ -490,60 +504,20 @@ export const useLiveChart = (symbol, category, isLive, authToken) => {
         const finnhubSymbol = toFinnhubSymbol(symbol);
 
         ws.onopen = () => {
-          if (process.env.NODE_ENV === "development") {
-            console.log("[Finnhub WS] connected, subscribing:", finnhubSymbol);
-          }
+          devLog("[Finnhub WS] connected, subscribing:", finnhubSymbol);
           ws.send(JSON.stringify({ type: "subscribe", symbol: finnhubSymbol }));
         };
-
-        ws.onmessage = (event) => {
-          try {
-            const msg = JSON.parse(event.data);
-            if (msg.type === "trade" && Array.isArray(msg.data) && msg.data.length > 0) {
-              // Use the latest trade for our symbol
-              const trades = msg.data.filter((t) => t.s === finnhubSymbol);
-              if (trades.length > 0) {
-                const latest = trades[trades.length - 1];
-                if (typeof latest.p === "number" && latest.p > 0) {
-                  targetPriceRef.current = latest.p;
-                  // First real price: re-seed history so the chart starts at real market level
-                  // instead of drifting in from the stale BASE_PRICE fallback.
-                  if (!hasRealPrice) {
-                    hasRealPrice = true;
-                    bootstrapChart(latest.p);
-                  }
-                }
-              }
-            }
-            // "ping" messages are keepalives - no action needed
-          } catch (parseError) {
-            if (process.env.NODE_ENV === "development") {
-              console.warn("[Finnhub WS] parse error:", parseError);
-            }
-          }
-        };
-
-        ws.onerror = (e) => {
-          if (process.env.NODE_ENV === "development") {
-            console.warn("[Finnhub WS] error, falling back to polling", e);
-          }
-        };
-
-        ws.onclose = () => {
-          if (process.env.NODE_ENV === "development") {
-            console.log("[Finnhub WS] closed");
-          }
-        };
+        ws.onmessage = handleWsMessage;
+        ws.onerror = (e) => devWarn("[Finnhub WS] error, falling back to polling", e);
+        ws.onclose = () => devLog("[Finnhub WS] closed");
       } catch (wsError) {
-        if (process.env.NODE_ENV === "development") {
-          console.warn("[Finnhub WS] connection failed:", wsError);
-        }
+        devWarn("[Finnhub WS] connection failed:", wsError);
       }
     };
-    connectFinnhubWs();
+    setupWebSocket();
 
     return () => {
-      cancelled = true;
+      state.cancelled = true;
       clearInterval(updateInterval);
       clearInterval(quoteInterval);
       if (wsRef.current) {
@@ -553,8 +527,8 @@ export const useLiveChart = (symbol, category, isLive, authToken) => {
               JSON.stringify({ type: "unsubscribe", symbol: toFinnhubSymbol(symbol) })
             );
           }
-        } catch (_) {
-          // ignore cleanup errors
+        } catch (cleanupErr) {
+          devWarn("[Finnhub WS] cleanup error:", cleanupErr);
         }
         wsRef.current.close();
         wsRef.current = null;
@@ -592,7 +566,7 @@ export const usePortfolio = (token) => {
       });
       setPositions(response.data.positions || []);
     } catch (err) {
-      console.error("Error fetching portfolio:", err);
+      devWarn("Error fetching portfolio:", err);
     } finally {
       setLoading(false);
     }
@@ -630,7 +604,7 @@ export const useTradeHistory = (token) => {
       });
       setTrades(response.data.trades || []);
     } catch (err) {
-      console.error("Error fetching trades:", err);
+      devWarn("Error fetching trades:", err);
     } finally {
       setLoading(false);
     }

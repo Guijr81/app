@@ -562,6 +562,182 @@ const CfdPanel = ({
   </div>
 );
 
+// ====================== DAY TRADE OVERLAY ======================
+
+const BinaryFlow = ({
+  phase,
+  symbolLabel,
+  isCrypto,
+  balance,
+  quote,
+  binaryBet,
+  setBinaryBet,
+  expiry,
+  setExpiry,
+  remaining,
+  binaryTrade,
+  resultData,
+  onUp,
+  onDown,
+  onBack,
+  onContinue,
+}) => {
+  if (phase === "running" && binaryTrade) {
+    return (
+      <BinaryCountdown
+        symbol={symbolLabel}
+        direction={binaryTrade.direction}
+        entryPrice={binaryTrade.entry_price}
+        currentPrice={quote.price}
+        remaining={remaining}
+        total={binaryTrade.expiry}
+        investment={binaryTrade.investment}
+        isCrypto={isCrypto}
+      />
+    );
+  }
+  if (phase === "result" && resultData) {
+    return (
+      <BinaryResult
+        result={resultData.result}
+        profitBRL={resultData.profit || 0}
+        onContinue={onContinue}
+      />
+    );
+  }
+  return (
+    <BinaryPanel
+      symbol={symbolLabel}
+      price={quote.price}
+      isCrypto={isCrypto}
+      balance={balance}
+      bet={binaryBet}
+      onBetChange={setBinaryBet}
+      expiry={expiry}
+      onExpiryChange={setExpiry}
+      onUp={onUp}
+      onDown={onDown}
+      onBack={onBack}
+    />
+  );
+};
+
+const DayTradeOverlay = ({
+  view,
+  setView,
+  goNormal,
+  symbolLabel,
+  isCrypto,
+  isFractional,
+  quote,
+  // binary props
+  balance,
+  binaryBet,
+  setBinaryBet,
+  expiry,
+  setExpiry,
+  binaryPhase,
+  binaryTrade,
+  remaining,
+  resultData,
+  onBinaryStart,
+  onBinaryContinue,
+  // cfd props
+  dtAmount,
+  setDtAmount,
+  takeProfit,
+  setTakeProfit,
+  stopLoss,
+  setStopLoss,
+  onCfdTrade,
+}) => (
+  <div
+    className="relative border border-[#48CAE4]/50 bg-[#0A172A]/95 backdrop-blur-md p-4 flex-1 shadow-[0_0_24px_rgba(72,202,228,0.18)]"
+    data-testid="day-trade-overlay"
+  >
+    {view === "select" && (
+      <DayTradeSelectPanel
+        onPickBinary={() => setView("binary")}
+        onPickCfd={() => setView("cfd")}
+        onBack={goNormal}
+      />
+    )}
+    {view === "binary" && (
+      <BinaryFlow
+        phase={binaryPhase}
+        symbolLabel={symbolLabel}
+        isCrypto={isCrypto}
+        balance={balance}
+        quote={quote}
+        binaryBet={binaryBet}
+        setBinaryBet={setBinaryBet}
+        expiry={expiry}
+        setExpiry={setExpiry}
+        remaining={remaining}
+        binaryTrade={binaryTrade}
+        resultData={resultData}
+        onUp={() => onBinaryStart("up")}
+        onDown={() => onBinaryStart("down")}
+        onBack={() => setView("select")}
+        onContinue={onBinaryContinue}
+      />
+    )}
+    {view === "cfd" && (
+      <CfdPanel
+        symbol={symbolLabel}
+        price={quote.price}
+        isCrypto={isCrypto}
+        isFractional={isFractional}
+        amount={dtAmount}
+        onAmountChange={setDtAmount}
+        takeProfit={takeProfit}
+        onTakeProfitChange={setTakeProfit}
+        stopLoss={stopLoss}
+        onStopLossChange={setStopLoss}
+        onUp={() => onCfdTrade("up")}
+        onDown={() => onCfdTrade("down")}
+        onBack={() => setView("select")}
+      />
+    )}
+  </div>
+);
+
+const NormalTradingView = ({
+  symbolLabel,
+  quote,
+  isCrypto,
+  isFractional,
+  tradeQuantity,
+  onQuantityChange,
+  totalValue,
+  onBuy,
+  onSell,
+  onOpenDayTrade,
+}) => (
+  <div className="border border-[#1E293B] bg-[#0A172A]/50 p-4 flex-1">
+    <h3 className="text-sm font-medium text-[#94A3B8] mb-4 flex items-center gap-1">
+      <CircleDollarSign className="w-4 h-4 text-[#48CAE4]" />
+      Negociar {symbolLabel}
+    </h3>
+
+    <div className="space-y-4">
+      <CurrentPriceDisplay price={quote.price} isCrypto={isCrypto} />
+
+      <QuantityField
+        value={tradeQuantity}
+        onChange={onQuantityChange}
+        isFractional={isFractional}
+      />
+
+      {tradeQuantity && <TotalValueDisplay value={totalValue} isCrypto={isCrypto} />}
+
+      <TradeButtons onBuy={onBuy} onSell={onSell} />
+
+      <DayTradeButton onClick={onOpenDayTrade} />
+    </div>
+  </div>
+);
+
 // ====================== MAIN COMPONENT ======================
 
 // (Legacy USD→BRL conversion constant removed — binaries now carry values in BRL natively.)
@@ -750,112 +926,51 @@ const TradingPanel = ({
 
   const symbolLabel = formatSymbol(selectedAsset.symbol);
 
-  // Day trade overlay views
   if (view !== "normal") {
-    const renderBinary = () => {
-      if (binaryPhase === "running" && binaryTrade) {
-        return (
-          <BinaryCountdown
-            symbol={symbolLabel}
-            direction={binaryTrade.direction}
-            entryPrice={binaryTrade.entry_price}
-            currentPrice={quote.price}
-            remaining={remaining}
-            total={binaryTrade.expiry}
-            investment={binaryTrade.investment}
-            isCrypto={isCrypto}
-          />
-        );
-      }
-      if (binaryPhase === "result" && resultData) {
-        // profit is already in BRL because we sent the bet as BRL to the backend
-        const profitBRL = resultData.profit || 0;
-        return (
-          <BinaryResult
-            result={resultData.result}
-            profitBRL={profitBRL}
-            onContinue={resetBinaryForm}
-          />
-        );
-      }
-      return (
-        <BinaryPanel
-          symbol={symbolLabel}
-          price={quote.price}
-          isCrypto={isCrypto}
-          balance={balance}
-          bet={binaryBet}
-          onBetChange={setBinaryBet}
-          expiry={expiry}
-          onExpiryChange={setExpiry}
-          onUp={() => handleBinaryStart("up")}
-          onDown={() => handleBinaryStart("down")}
-          onBack={() => setView("select")}
-        />
-      );
-    };
-
     return (
-      <div
-        className="relative border border-[#48CAE4]/50 bg-[#0A172A]/95 backdrop-blur-md p-4 flex-1 shadow-[0_0_24px_rgba(72,202,228,0.18)]"
-        data-testid="day-trade-overlay"
-      >
-        {view === "select" && (
-          <DayTradeSelectPanel
-            onPickBinary={() => setView("binary")}
-            onPickCfd={() => setView("cfd")}
-            onBack={goNormal}
-          />
-        )}
-        {view === "binary" && renderBinary()}
-        {view === "cfd" && (
-          <CfdPanel
-            symbol={symbolLabel}
-            price={quote.price}
-            isCrypto={isCrypto}
-            isFractional={isFractional}
-            amount={dtAmount}
-            onAmountChange={setDtAmount}
-            takeProfit={takeProfit}
-            onTakeProfitChange={setTakeProfit}
-            stopLoss={stopLoss}
-            onStopLossChange={setStopLoss}
-            onUp={() => handleCfdTrade("up")}
-            onDown={() => handleCfdTrade("down")}
-            onBack={() => setView("select")}
-          />
-        )}
-      </div>
+      <DayTradeOverlay
+        view={view}
+        setView={setView}
+        goNormal={goNormal}
+        symbolLabel={symbolLabel}
+        isCrypto={isCrypto}
+        isFractional={isFractional}
+        quote={quote}
+        balance={balance}
+        binaryBet={binaryBet}
+        setBinaryBet={setBinaryBet}
+        expiry={expiry}
+        setExpiry={setExpiry}
+        binaryPhase={binaryPhase}
+        binaryTrade={binaryTrade}
+        remaining={remaining}
+        resultData={resultData}
+        onBinaryStart={handleBinaryStart}
+        onBinaryContinue={resetBinaryForm}
+        dtAmount={dtAmount}
+        setDtAmount={setDtAmount}
+        takeProfit={takeProfit}
+        setTakeProfit={setTakeProfit}
+        stopLoss={stopLoss}
+        setStopLoss={setStopLoss}
+        onCfdTrade={handleCfdTrade}
+      />
     );
   }
 
-  // Normal view: buy/sell + neon Day Trade button (Subir/Descer hidden by default)
   return (
-    <div className="border border-[#1E293B] bg-[#0A172A]/50 p-4 flex-1">
-      <h3 className="text-sm font-medium text-[#94A3B8] mb-4 flex items-center gap-1">
-        <CircleDollarSign className="w-4 h-4 text-[#48CAE4]" />
-        Negociar {symbolLabel}
-      </h3>
-
-      <div className="space-y-4">
-        <CurrentPriceDisplay price={quote.price} isCrypto={isCrypto} />
-
-        <QuantityField
-          value={tradeQuantity}
-          onChange={onQuantityChange}
-          isFractional={isFractional}
-        />
-
-        {tradeQuantity && <TotalValueDisplay value={totalValue} isCrypto={isCrypto} />}
-
-        <TradeButtons
-          onBuy={() => handleTrade("buy")}
-          onSell={() => handleTrade("sell")}
-        />
-
-        <DayTradeButton onClick={() => setView("select")} />
-      </div>
-    </div>
+    <NormalTradingView
+      symbolLabel={symbolLabel}
+      quote={quote}
+      isCrypto={isCrypto}
+      isFractional={isFractional}
+      tradeQuantity={tradeQuantity}
+      onQuantityChange={onQuantityChange}
+      totalValue={totalValue}
+      onBuy={() => handleTrade("buy")}
+      onSell={() => handleTrade("sell")}
+      onOpenDayTrade={() => setView("select")}
+    />
   );
 };
 

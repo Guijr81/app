@@ -13,7 +13,7 @@ from datetime import datetime, timezone, timedelta
 import finnhub
 import bcrypt
 from jose import JWTError, jwt
-import random
+import random  # noqa: S311  used only for non-security mock market data
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -538,6 +538,30 @@ class BinarySettleRequest(BaseModel):
     exit_price: float
     investment: float
 
+def _evaluate_binary_outcome(direction: str, entry_price: float, exit_price: float) -> bool:
+    """Return True if the binary option won based on direction and price movement.
+    Raises HTTPException if the direction is invalid.
+    """
+    if direction == "up":
+        return exit_price > entry_price
+    if direction == "down":
+        return exit_price < entry_price
+    raise HTTPException(status_code=400, detail="Direção inválida")
+
+
+def _compute_binary_settlement(won: bool, balance: float, investment: float) -> Dict[str, float]:
+    """Return payout, profit and new_balance for a binary settlement."""
+    if won:
+        payout = investment * (1 + BINARY_PAYOUT_RATIO)
+        profit = investment * BINARY_PAYOUT_RATIO
+        new_balance = balance + payout
+    else:
+        payout = 0.0
+        profit = -investment
+        new_balance = balance
+    return {"payout": payout, "profit": profit, "new_balance": new_balance}
+
+
 @api_router.post("/trade/binary/settle")
 async def settle_binary(req: BinarySettleRequest, user: Dict = Depends(get_current_user)):
     """Settle a binary option after the countdown expires.
@@ -548,21 +572,11 @@ async def settle_binary(req: BinarySettleRequest, user: Dict = Depends(get_curre
     user_id = user["user_id"]
     balance = user.get("balance", 0)
 
-    if req.direction == "up":
-        won = req.exit_price > req.entry_price
-    elif req.direction == "down":
-        won = req.exit_price < req.entry_price
-    else:
-        raise HTTPException(status_code=400, detail="Direção inválida")
-
-    if won:
-        payout = req.investment * (1 + BINARY_PAYOUT_RATIO)
-        profit = req.investment * BINARY_PAYOUT_RATIO
-        new_balance = balance + payout
-    else:
-        payout = 0.0
-        profit = -req.investment
-        new_balance = balance
+    won = _evaluate_binary_outcome(req.direction, req.entry_price, req.exit_price)
+    money = _compute_binary_settlement(won, balance, req.investment)
+    payout = money["payout"]
+    profit = money["profit"]
+    new_balance = money["new_balance"]
 
     update_user_balance(user_id, new_balance)
 

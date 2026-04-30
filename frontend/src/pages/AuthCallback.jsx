@@ -34,7 +34,9 @@ const AuthCallback = () => {
         window.history.replaceState(null, "", window.location.pathname);
         navigate("/", { replace: true });
       } catch (error) {
-        console.error("OAuth callback error:", error);
+        if (process.env.NODE_ENV === "development") {
+          console.error("OAuth callback error:", error);
+        }
         toast.error("Erro ao processar login. Tente novamente.");
         navigate("/login");
       }
