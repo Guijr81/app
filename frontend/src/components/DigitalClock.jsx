@@ -28,17 +28,27 @@ export const DigitalClock = () => {
       data-testid="digital-clock"
       className="flex items-center gap-3 px-4 py-2 border border-[#1E293B] bg-[#0A172A]/70 backdrop-blur-sm"
     >
-      <Clock className="w-4 h-4 text-[#48CAE4]" />
+      <Clock className="w-5 h-5 text-[#48CAE4]" />
       <div className="flex flex-col leading-tight">
         <span
           data-testid="digital-clock-time"
-          className="font-mono text-[#F8FAFC] text-base tracking-wider"
+          className="font-mono text-xl tracking-wider"
+          style={{
+            color: "#A3FF12",
+            textShadow:
+              "0 0 6px rgba(163,255,18,0.85), 0 0 14px rgba(163,255,18,0.55), 0 0 26px rgba(163,255,18,0.35)",
+          }}
         >
           {formatTime(now)}
         </span>
         <span
           data-testid="digital-clock-date"
-          className="font-mono text-[0.65rem] tracking-[0.15em] text-[#48CAE4] uppercase"
+          className="font-mono text-[0.8rem] tracking-[0.18em] uppercase"
+          style={{
+            color: "#38E5FF",
+            textShadow:
+              "0 0 5px rgba(56,229,255,0.85), 0 0 12px rgba(56,229,255,0.5)",
+          }}
         >
           {formatDate(now)}
         </span>
