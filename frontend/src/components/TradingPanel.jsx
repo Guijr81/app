@@ -55,6 +55,24 @@ const validatePositive = (value, label) => {
   return { valid: true, value: v };
 };
 
+const validateBetBRL = (value, balance) => {
+  const v = parseFloat(value);
+  if (isNaN(v) || v <= 0) {
+    return { valid: false, error: "Valor da aposta inválido" };
+  }
+  if (v > (balance || 0)) {
+    return { valid: false, error: "Saldo insuficiente" };
+  }
+  return { valid: true, value: v };
+};
+
+const formatBRLAmount = (v) =>
+  new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    minimumFractionDigits: 2,
+  }).format(v);
+
 const formatSymbol = (symbol) =>
   symbol.replace("OANDA:", "").replace("BINANCE:", "");
 
@@ -224,66 +242,104 @@ const BinaryPanel = ({
   symbol,
   price,
   isCrypto,
-  isFractional,
-  amount,
-  onAmountChange,
+  balance,
+  bet,
+  onBetChange,
   expiry,
   onExpiryChange,
   onUp,
   onDown,
   onBack,
   disabled,
-}) => (
-  <div data-testid="binary-panel" className="space-y-4">
-    <div className="flex items-center justify-between">
-      <BackButton onClick={onBack} disabled={disabled} />
-      <span className="text-xs uppercase tracking-[0.2em] text-[#48CAE4]">
-        Opções Binárias · {symbol}
-      </span>
-    </div>
+}) => {
+  const betNum = parseFloat(bet || 0);
+  const potentialProfit = betNum * 0.85;
 
-    <CurrentPriceDisplay price={price} isCrypto={isCrypto} />
-
-    <QuantityField
-      value={amount}
-      onChange={onAmountChange}
-      isFractional={isFractional}
-      testId="binary-amount-input"
-    />
-
-    <div>
-      <Label className="text-[#94A3B8] text-xs flex items-center gap-1 mb-2">
-        <Timer className="w-3 h-3" /> Tempo de expiração
-      </Label>
-      <div className="grid grid-cols-3 gap-2">
-        {BINARY_EXPIRIES.map((opt) => {
-          const active = opt.value === expiry;
-          return (
-            <button
-              key={opt.value}
-              onClick={() => onExpiryChange(opt.value)}
-              data-testid={`binary-expiry-${opt.value}`}
-              className={`py-2 text-sm font-mono border transition-all ${
-                active
-                  ? "bg-[#48CAE4]/20 border-[#48CAE4] text-[#48CAE4] shadow-[0_0_12px_rgba(72,202,228,0.4)]"
-                  : "bg-[#050B14] border-[#1E293B] text-[#94A3B8] hover:border-[#48CAE4]/50"
-              }`}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
+  return (
+    <div data-testid="binary-panel" className="space-y-4">
+      <div className="flex items-center justify-between">
+        <BackButton onClick={onBack} disabled={disabled} />
+        <span className="text-xs uppercase tracking-[0.2em] text-[#48CAE4]">
+          Opções Binárias · {symbol}
+        </span>
       </div>
-    </div>
 
-    <UpDownButtons
-      onUp={onUp}
-      onDown={onDown}
-      upTestId="binary-up-button"
-      downTestId="binary-down-button"
-    />
-  </div>
-);
+      <CurrentPriceDisplay price={price} isCrypto={isCrypto} />
+
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <Label className="text-[#94A3B8] text-xs">Valor da Aposta (R$)</Label>
+          <span className="text-[0.65rem] text-[#64748B]">
+            Saldo: {formatBRLAmount(balance || 0)}
+          </span>
+        </div>
+        <div className="relative">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#48CAE4] font-mono text-sm pointer-events-none">
+            R$
+          </span>
+          <Input
+            type="number"
+            value={bet}
+            onChange={(e) => onBetChange(e.target.value)}
+            placeholder="0,00"
+            step="0.01"
+            min="0"
+            className="pl-10 bg-[#050B14] border-[#1E293B] text-white focus:border-[#48CAE4] rounded-none font-mono text-base"
+            data-testid="binary-bet-input"
+          />
+        </div>
+        {betNum > 0 && (
+          <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+            <div className="p-2 border border-[#10B981]/30 bg-[#10B981]/5">
+              <p className="text-[#64748B]">Se ganhar</p>
+              <p className="font-mono text-[#10B981] font-semibold" data-testid="binary-potential-win">
+                +{formatBRLAmount(potentialProfit)}
+              </p>
+            </div>
+            <div className="p-2 border border-[#F43F5E]/30 bg-[#F43F5E]/5">
+              <p className="text-[#64748B]">Se perder</p>
+              <p className="font-mono text-[#F43F5E] font-semibold" data-testid="binary-potential-loss">
+                -{formatBRLAmount(betNum)}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <Label className="text-[#94A3B8] text-xs flex items-center gap-1 mb-2">
+          <Timer className="w-3 h-3" /> Tempo de expiração
+        </Label>
+        <div className="grid grid-cols-3 gap-2">
+          {BINARY_EXPIRIES.map((opt) => {
+            const active = opt.value === expiry;
+            return (
+              <button
+                key={opt.value}
+                onClick={() => onExpiryChange(opt.value)}
+                data-testid={`binary-expiry-${opt.value}`}
+                className={`py-2 text-sm font-mono border transition-all ${
+                  active
+                    ? "bg-[#48CAE4]/20 border-[#48CAE4] text-[#48CAE4] shadow-[0_0_12px_rgba(72,202,228,0.4)]"
+                    : "bg-[#050B14] border-[#1E293B] text-[#94A3B8] hover:border-[#48CAE4]/50"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <UpDownButtons
+        onUp={onUp}
+        onDown={onDown}
+        upTestId="binary-up-button"
+        downTestId="binary-down-button"
+      />
+    </div>
+  );
+};
 
 // ====================== BINARY COUNTDOWN ======================
 
@@ -371,8 +427,8 @@ const BinaryCountdown = ({
       </div>
 
       <div className="text-center text-xs text-[#94A3B8]">
-        Investimento:{" "}
-        <span className="font-mono text-[#48CAE4]">${investment.toFixed(2)}</span>
+        Aposta:{" "}
+        <span className="font-mono text-[#48CAE4]">{formatBRLAmount(investment)}</span>
       </div>
     </div>
   );
@@ -508,8 +564,7 @@ const CfdPanel = ({
 
 // ====================== MAIN COMPONENT ======================
 
-// USD to BRL for displaying BRL values in the result modal
-const PROFIT_USD_TO_BRL = 5.05;
+// (Legacy USD→BRL conversion constant removed — binaries now carry values in BRL natively.)
 
 const TradingPanel = ({
   selectedAsset,
@@ -519,12 +574,14 @@ const TradingPanel = ({
   onQuantityChange,
   onTrade,
   onSettleBinary,
+  balance,
 }) => {
   // Day-trade view state machine: "normal" | "select" | "binary" | "cfd"
   const [view, setView] = useState("normal");
   // Binary sub-phase: "form" | "running" | "result"
   const [binaryPhase, setBinaryPhase] = useState("form");
-  const [dtAmount, setDtAmount] = useState("");
+  const [dtAmount, setDtAmount] = useState(""); // CFD quantity (units)
+  const [binaryBet, setBinaryBet] = useState(""); // Binary bet amount in BRL
   const [expiry, setExpiry] = useState(60);
   const [takeProfit, setTakeProfit] = useState("");
   const [stopLoss, setStopLoss] = useState("");
@@ -549,6 +606,7 @@ const TradingPanel = ({
 
   const resetDayTrade = () => {
     setDtAmount("");
+    setBinaryBet("");
     setTakeProfit("");
     setStopLoss("");
     setExpiry(60);
@@ -565,7 +623,7 @@ const TradingPanel = ({
 
   // Auto-reset the binary form (clears value + deselects expiry) and returns to form
   const resetBinaryForm = () => {
-    setDtAmount("");
+    setBinaryBet("");
     setExpiry(60);
     setBinaryPhase("form");
     setBinaryTrade(null);
@@ -583,7 +641,7 @@ const TradingPanel = ({
   };
 
   const handleBinaryStart = async (direction) => {
-    const v = validateQuantity(dtAmount, isFractional);
+    const v = validateBetBRL(binaryBet, balance);
     if (!v.valid) {
       toast.error(v.error);
       return;
@@ -592,13 +650,16 @@ const TradingPanel = ({
 
     const action = direction === "up" ? "day_trade_up" : "day_trade_down";
     const entryPrice = quote.price;
-    const investment = v.quantity * entryPrice;
+    const betBRL = v.value;
+    // quantity is derived so that quantity * entryPrice == betBRL, making the
+    // backend debit exactly the BRL amount the user typed from their balance.
+    const quantity = betBRL / entryPrice;
 
-    const response = await onTrade(action, v.quantity, {
+    const response = await onTrade(action, quantity, {
       mode: "binary",
       expiry_seconds: expiry,
     });
-    if (!response || !response.trade) return; // toast already shown on error
+    if (!response || !response.trade) return;
 
     setBinaryTrade({
       trade_id: response.trade.trade_id,
@@ -606,7 +667,7 @@ const TradingPanel = ({
       asset_type: selectedCategory,
       direction,
       entry_price: entryPrice,
-      investment,
+      investment: betBRL, // stored as BRL
       expiry,
     });
     setRemaining(expiry);
@@ -707,7 +768,8 @@ const TradingPanel = ({
         );
       }
       if (binaryPhase === "result" && resultData) {
-        const profitBRL = (resultData.profit || 0) * PROFIT_USD_TO_BRL;
+        // profit is already in BRL because we sent the bet as BRL to the backend
+        const profitBRL = resultData.profit || 0;
         return (
           <BinaryResult
             result={resultData.result}
@@ -721,9 +783,9 @@ const TradingPanel = ({
           symbol={symbolLabel}
           price={quote.price}
           isCrypto={isCrypto}
-          isFractional={isFractional}
-          amount={dtAmount}
-          onAmountChange={setDtAmount}
+          balance={balance}
+          bet={binaryBet}
+          onBetChange={setBinaryBet}
           expiry={expiry}
           onExpiryChange={setExpiry}
           onUp={() => handleBinaryStart("up")}

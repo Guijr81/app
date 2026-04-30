@@ -178,12 +178,12 @@ const TradeRow = ({ trade }) => {
         )}
       </div>
 
-      {/* Lucro/Prejuízo */}
+      {/* Lucro/Prejuízo — binary rows store total already in BRL */}
       <div className="col-span-2 text-right font-mono text-sm">
         {pl !== null ? (
           <p className={pl >= 0 ? "text-[#10B981]" : "text-[#F43F5E]"}>
             {pl >= 0 ? "+" : ""}
-            {formatBRL(pl * USD_TO_BRL)}
+            {formatBRL(pl)}
           </p>
         ) : (
           <span className="text-[#64748B]">—</span>
@@ -279,7 +279,7 @@ const HistoryPage = () => {
                 data-testid="history-total-pl"
               >
                 {totalPL >= 0 ? "+" : ""}
-                {formatBRL(totalPL * USD_TO_BRL)}
+                {formatBRL(totalPL)}
               </p>
             </div>
           </div>
