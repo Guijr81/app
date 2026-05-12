@@ -6,7 +6,7 @@ const AssetList = ({ assets, selectedAsset, onSelectAsset, categoryLabel }) => {
   };
 
   return (
-    <div className="col-span-1 md:col-span-3 h-full overflow-hidden border border-[#1E293B] bg-[#0A172A]/50">
+    <div className="col-span-1 md:col-span-2 h-full overflow-hidden border border-[#1E293B] bg-[#0A172A]/50">
       <div className="p-3 border-b border-[#1E293B]">
         <h3 className="text-sm font-medium text-[#94A3B8]">
           {categoryLabel} - {assets.length} ativos

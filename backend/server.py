@@ -396,6 +396,34 @@ async def get_ws_token(user: Dict = Depends(get_current_user)):
         raise HTTPException(status_code=503, detail="WebSocket feed not configured")
     return {"token": FINNHUB_API_KEY, "url": "wss://ws.finnhub.io"}
 
+
+@api_router.get("/market/news")
+async def get_market_news(category: str = "general", limit: int = 12):
+    """Return latest market news headlines from Finnhub.
+    Public (no auth) so the news widget can render fast on the dashboard.
+    """
+    if not FINNHUB_API_KEY:
+        return {"news": []}
+    try:
+        items = finnhub_client.general_news(category, min_id=0) or []
+    except Exception as e:
+        logger.warning(f"Finnhub news fetch failed: {e}")
+        return {"news": []}
+
+    news = []
+    for item in items[:limit]:
+        news.append({
+            "id": item.get("id"),
+            "headline": item.get("headline", ""),
+            "source": item.get("source", ""),
+            "url": item.get("url", ""),
+            "datetime": item.get("datetime", 0),
+            "summary": (item.get("summary", "") or "")[:240],
+            "image": item.get("image", ""),
+            "category": item.get("category", category),
+        })
+    return {"news": news}
+
 # ====================== TRADING HELPERS ======================
 
 def create_trade_document(user_id: str, trade: TradeRequest, total_cost: float) -> Dict[str, Any]:

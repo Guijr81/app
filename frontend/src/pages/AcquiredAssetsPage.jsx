@@ -1,7 +1,8 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../App";
-import { usePortfolio, useQuote, useTradeHistory } from "../hooks/useMarketData";
+import { usePortfolio, useQuote, useTradeHistory, useTrading } from "../hooks/useMarketData";
+import { useI18n } from "../i18n/I18nContext";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import {
@@ -26,6 +27,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
 } from "lucide-react";
+import { toast } from "sonner";
 
 // ====================== CONSTANTS ======================
 
@@ -88,7 +90,8 @@ const cleanSymbol = (symbol) =>
 
 // ====================== POSITION COMPONENTS ======================
 
-const PositionCard = ({ position, currentQuote }) => {
+const PositionCard = ({ position, currentQuote, onSell, selling }) => {
+  const { t } = useI18n();
   const { usd: purchaseUsd, brl: purchaseBrl } = formatDualCurrency(position.avg_price);
   const { date, time } = formatDateTime(position.created_at);
 
@@ -100,6 +103,19 @@ const PositionCard = ({ position, currentQuote }) => {
   const profitLossPercent =
     ((currentPrice - position.avg_price) / position.avg_price) * 100;
   const isProfit = profitLoss >= 0;
+
+  const handleSellClick = () => {
+    const symbol = cleanSymbol(position.symbol);
+    const priceLabel = formatDualCurrency(currentPrice).usd;
+    const msg = t("acq.sell_confirm", {
+      qty: position.quantity,
+      symbol,
+      price: priceLabel,
+    });
+    if (typeof window !== "undefined" && window.confirm(msg)) {
+      onSell?.(position, currentPrice);
+    }
+  };
 
   return (
     <div
@@ -134,12 +150,12 @@ const PositionCard = ({ position, currentQuote }) => {
 
       <div className="grid grid-cols-2 gap-4 mb-4">
         <div>
-          <p className="text-xs text-[#94A3B8] mb-1">Quantidade</p>
+          <p className="text-xs text-[#94A3B8] mb-1">{t("acq.quantity")}</p>
           <p className="font-mono text-[#F8FAFC]">{position.quantity}</p>
         </div>
         <div>
           <p className="text-xs text-[#94A3B8] mb-1 flex items-center gap-1">
-            <Calendar className="w-3 h-3" /> Data de Compra
+            <Calendar className="w-3 h-3" /> {t("acq.purchase_date")}
           </p>
           <p className="font-mono text-[#F8FAFC] text-sm">{date}</p>
           <p className="font-mono text-[#64748B] text-xs flex items-center gap-1">
@@ -150,12 +166,12 @@ const PositionCard = ({ position, currentQuote }) => {
 
       <div className="grid grid-cols-2 gap-4 pt-4 border-t border-[#1E293B]">
         <div>
-          <p className="text-xs text-[#94A3B8] mb-1">Preço de Compra</p>
+          <p className="text-xs text-[#94A3B8] mb-1">{t("acq.purchase_price")}</p>
           <p className="font-mono text-[#F8FAFC]">{purchaseUsd}</p>
           <p className="font-mono text-[#64748B] text-xs">{purchaseBrl}</p>
         </div>
         <div>
-          <p className="text-xs text-[#94A3B8] mb-1">Preço Atual</p>
+          <p className="text-xs text-[#94A3B8] mb-1">{t("trade.current_price")}</p>
           <p className={`font-mono ${isProfit ? "text-[#10B981]" : "text-[#F43F5E]"}`}>
             {currentUsd}
           </p>
@@ -166,7 +182,7 @@ const PositionCard = ({ position, currentQuote }) => {
       <div className="mt-4 pt-4 border-t border-[#1E293B]">
         <div className="flex justify-between items-center">
           <div>
-            <p className="text-xs text-[#94A3B8]">Valor Total</p>
+            <p className="text-xs text-[#94A3B8]">{t("acq.current_value")}</p>
             <p className="font-mono text-[#F8FAFC] text-lg">
               {formatDualCurrency(totalValue).usd}
             </p>
@@ -175,7 +191,7 @@ const PositionCard = ({ position, currentQuote }) => {
             </p>
           </div>
           <div className="text-right">
-            <p className="text-xs text-[#94A3B8]">Lucro/Prejuízo</p>
+            <p className="text-xs text-[#94A3B8]">{t("acq.profit_loss")}</p>
             <p
               className={`font-mono text-lg ${
                 isProfit ? "text-[#10B981]" : "text-[#F43F5E]"
@@ -187,13 +203,23 @@ const PositionCard = ({ position, currentQuote }) => {
           </div>
         </div>
       </div>
+
+      <Button
+        onClick={handleSellClick}
+        disabled={selling}
+        data-testid={`sell-position-${position.symbol}`}
+        className="w-full mt-4 bg-[#F43F5E]/10 text-[#F43F5E] hover:bg-[#F43F5E] hover:text-white border border-[#F43F5E]/50 rounded-none font-bold uppercase tracking-wider py-3 transition-all disabled:opacity-60"
+      >
+        <TrendingDown className="w-4 h-4 mr-2" />
+        {t("acq.sell_all")} · {formatDualCurrency(totalValue).usd}
+      </Button>
     </div>
   );
 };
 
-const PositionWithQuote = ({ position }) => {
+const PositionWithQuote = ({ position, onSell, selling }) => {
   const { quote } = useQuote(position.symbol, true);
-  return <PositionCard position={position} currentQuote={quote} />;
+  return <PositionCard position={position} currentQuote={quote} onSell={onSell} selling={selling} />;
 };
 
 // ====================== TRADE HISTORY ROW ======================
@@ -316,7 +342,8 @@ const FilterBar = ({
 
 // ====================== TAB CONTENTS ======================
 
-const PositionsTab = ({ positions, loading, onGoToDashboard }) => {
+const PositionsTab = ({ positions, loading, onGoToDashboard, onSell, sellingId }) => {
+  const { t } = useI18n();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
 
@@ -341,14 +368,14 @@ const PositionsTab = ({ positions, loading, onGoToDashboard }) => {
     return (
       <div className="flex flex-col items-center justify-center h-64 text-[#94A3B8]">
         <Wallet className="w-16 h-16 mb-4 opacity-50" />
-        <h2 className="text-xl font-bold mb-2">Nenhum ativo adquirido</h2>
-        <p className="text-sm">Comece a investir para ver seus ativos aqui.</p>
+        <h2 className="text-xl font-bold mb-2">{t("acq.empty")}</h2>
+        <p className="text-sm">{t("acq.empty_hint")}</p>
         <Button
           data-testid="go-to-dashboard-btn"
           onClick={onGoToDashboard}
           className="mt-4 bg-[#023E8A] hover:bg-[#00B4D8] text-white"
         >
-          Ir para o Dashboard
+          {t("acq.go_dashboard")}
         </Button>
       </div>
     );
@@ -362,8 +389,8 @@ const PositionsTab = ({ positions, loading, onGoToDashboard }) => {
         filterValue={typeFilter}
         onFilterChange={setTypeFilter}
         filterOptions={ASSET_TYPE_OPTIONS}
-        filterPlaceholder="Filtrar por tipo"
-        searchPlaceholder="Buscar por símbolo (ex.: BTC, AAPL)"
+        filterPlaceholder={t("acq.filter_all")}
+        searchPlaceholder={t("acq.search_placeholder")}
         searchTestId="positions-search-input"
         filterTestId="positions-type-filter"
       />
@@ -371,7 +398,7 @@ const PositionsTab = ({ positions, loading, onGoToDashboard }) => {
       {filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center h-48 text-[#94A3B8] border border-dashed border-[#1E293B] rounded">
           <Search className="w-10 h-10 mb-2 opacity-50" />
-          <p className="text-sm">Nenhum ativo corresponde aos filtros.</p>
+          <p className="text-sm">{t("acq.no_match")}</p>
         </div>
       ) : (
         <div
@@ -379,7 +406,12 @@ const PositionsTab = ({ positions, loading, onGoToDashboard }) => {
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
         >
           {filtered.map((position) => (
-            <PositionWithQuote key={position.position_id} position={position} />
+            <PositionWithQuote
+              key={position.position_id}
+              position={position}
+              onSell={onSell}
+              selling={sellingId === position.position_id}
+            />
           ))}
         </div>
       )}
@@ -459,8 +491,30 @@ const HistoryTab = ({ trades, loading }) => {
 
 const AcquiredAssetsPage = () => {
   const navigate = useNavigate();
-  const { user, token } = useAuth();
-  const { positions, loading: positionsLoading } = usePortfolio(token);
+  const { t } = useI18n();
+  const { user, token, updateBalance } = useAuth();
+  const { positions, loading: positionsLoading, refetch: refetchPortfolio } = usePortfolio(token);
+  const { executeTrade } = useTrading(token, updateBalance);
+  const [sellingId, setSellingId] = useState(null);
+
+  const handleSellPosition = async (position, currentPrice) => {
+    setSellingId(position.position_id);
+    try {
+      await executeTrade({
+        symbol: position.symbol,
+        asset_type: position.asset_type,
+        quantity: position.quantity,
+        price: currentPrice,
+        action: "sell",
+      });
+      toast.success(t("acq.sell_success"));
+      refetchPortfolio();
+    } catch (err) {
+      // toast already shown by hook
+    } finally {
+      setSellingId(null);
+    }
+  };
 
   const totalInvested = positions.reduce(
     (acc, pos) => acc + pos.quantity * pos.avg_price,
@@ -478,15 +532,13 @@ const AcquiredAssetsPage = () => {
             className="text-[#94A3B8] hover:text-white"
           >
             <ArrowLeft className="w-5 h-5 mr-2" />
-            Voltar
+            {t("common.back")}
           </Button>
           <div className="border-l border-[#1E293B] pl-4">
             <h1 className="text-xl font-bold text-[#F8FAFC] font-['Chivo']">
-              Ativos Adquiridos
+              {t("acq.title")}
             </h1>
-            <p className="text-xs text-[#94A3B8]">
-              Seu portfólio de investimentos
-            </p>
+            <p className="text-xs text-[#94A3B8]">{t("acq.subtitle")}</p>
           </div>
         </div>
 
@@ -494,7 +546,7 @@ const AcquiredAssetsPage = () => {
           <div className="flex items-center gap-2 px-4 py-2 bg-[#13293D] border border-[#1E293B]">
             <Wallet className="w-4 h-4 text-[#48CAE4]" />
             <div>
-              <p className="text-xs text-[#94A3B8]">Saldo</p>
+              <p className="text-xs text-[#94A3B8]">{t("dt.balance_label")}</p>
               <p className="font-mono text-[#F8FAFC]">
                 {user?.balance?.toLocaleString("pt-BR", {
                   style: "currency",
@@ -506,7 +558,7 @@ const AcquiredAssetsPage = () => {
           <div className="flex items-center gap-2 px-4 py-2 bg-[#13293D] border border-[#1E293B]">
             <DollarSign className="w-4 h-4 text-[#10B981]" />
             <div>
-              <p className="text-xs text-[#94A3B8]">Total Investido</p>
+              <p className="text-xs text-[#94A3B8]">{t("acq.total_invested")}</p>
               <p className="font-mono text-[#10B981]">
                 {formatDualCurrency(totalInvested).usd}
               </p>
@@ -518,7 +570,7 @@ const AcquiredAssetsPage = () => {
             className="bg-[#023E8A]/50 hover:bg-[#023E8A] text-[#48CAE4] hover:text-white border border-[#48CAE4]/30 rounded-none px-4 py-2 flex items-center gap-2"
           >
             <History className="w-4 h-4" />
-            Histórico
+            {t("header.history")}
           </Button>
         </div>
       </header>
@@ -528,6 +580,8 @@ const AcquiredAssetsPage = () => {
           positions={positions}
           loading={positionsLoading}
           onGoToDashboard={() => navigate("/")}
+          onSell={handleSellPosition}
+          sellingId={sellingId}
         />
       </main>
     </div>

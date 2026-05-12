@@ -1,6 +1,9 @@
 import { Button } from "./ui/button";
 import { useNavigate } from "react-router-dom";
 import { DigitalClock } from "./DigitalClock";
+import { MarketNewsWidget } from "./MarketNewsWidget";
+import { LanguageSelector } from "./LanguageSelector";
+import { useI18n } from "../i18n/I18nContext";
 import {
   Wallet,
   LogOut,
@@ -35,9 +38,10 @@ export const DashboardHeader = ({
   onWithdraw,
   onLogout,
 }) => {
+  const { t } = useI18n();
   return (
     <header className="h-16 border-b border-[#1E293B] flex items-center justify-between px-6 bg-[#0A172A]/80 backdrop-blur-md z-50">
-      <div className="flex items-center gap-6">
+      <div className="flex items-center gap-4">
         <div className="flex flex-col">
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#48CAE4] to-[#023E8A] font-black text-3xl tracking-tighter leading-none font-['Chivo']">
             TW
@@ -46,9 +50,12 @@ export const DashboardHeader = ({
             Trade Winner
           </span>
         </div>
-        {/* Clock placed next to the logo but pushed slightly toward the center */}
-        <div className="hidden md:flex pl-8 lg:pl-16">
+        {/* Clock + News placed next to the logo but pushed slightly toward the center */}
+        <div className="hidden md:flex items-center gap-3 pl-6 lg:pl-10">
           <DigitalClock />
+          <div className="hidden lg:block">
+            <MarketNewsWidget />
+          </div>
         </div>
       </div>
 
@@ -66,7 +73,7 @@ export const DashboardHeader = ({
           data-testid="deposit-button"
         >
           <ArrowDownCircle className="w-4 h-4 mr-2" />
-          Depósito
+          {t("header.deposit")}
         </Button>
 
         <Button
@@ -75,8 +82,10 @@ export const DashboardHeader = ({
           data-testid="withdraw-button"
         >
           <ArrowUpCircle className="w-4 h-4 mr-2" />
-          Saque
+          {t("header.withdraw")}
         </Button>
+
+        <LanguageSelector />
 
         <div className="flex items-center gap-2 px-3 py-2 border-l border-[#1E293B]">
           <User className="w-4 h-4 text-[#94A3B8]" />
@@ -102,6 +111,15 @@ export const CategoryTabs = ({
   onCategoryChange,
 }) => {
   const navigate = useNavigate();
+  const { t } = useI18n();
+
+  const CATEGORY_LABEL_KEYS = {
+    forex: "category.forex",
+    crypto: "category.crypto",
+    stocks: "category.stocks",
+    index: "category.index",
+    commodities: "category.commodities",
+  };
 
   return (
     <div
@@ -121,7 +139,7 @@ export const CategoryTabs = ({
             data-testid={`category-${cat.id}`}
           >
             <span>{cat.icon}</span>
-            <span>{cat.label}</span>
+            <span>{t(CATEGORY_LABEL_KEYS[cat.id] || cat.label)}</span>
           </button>
         ))}
       </div>
@@ -134,7 +152,7 @@ export const CategoryTabs = ({
           data-testid="acquired-assets-button"
         >
           <Briefcase className="w-4 h-4" />
-          <span className="font-medium">Ativos Adquiridos</span>
+          <span className="font-medium">{t("header.acquired_assets")}</span>
         </Button>
         <Button
           onClick={() => navigate("/historico")}
@@ -142,7 +160,7 @@ export const CategoryTabs = ({
           data-testid="history-button"
         >
           <History className="w-4 h-4" />
-          <span className="font-medium">Histórico</span>
+          <span className="font-medium">{t("header.history")}</span>
         </Button>
       </div>
     </div>
@@ -151,9 +169,10 @@ export const CategoryTabs = ({
 
 // Balance Card Component
 export const BalanceCard = ({ balance }) => {
+  const { t } = useI18n();
   return (
     <div className="border border-[#1E293B] bg-[#0A172A]/50 p-4">
-      <p className="text-xs text-[#94A3B8] mb-1">Saldo Disponível</p>
+      <p className="text-xs text-[#94A3B8] mb-1">{t("header.balance")}</p>
       <p className="text-2xl font-mono font-bold text-[#48CAE4]">
         {formatCurrency(balance || 0)}
       </p>

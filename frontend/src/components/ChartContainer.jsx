@@ -116,7 +116,7 @@ const ChartContainer = ({
 }) => {
   if (!selectedAsset || !quote) {
     return (
-      <div className="col-span-1 md:col-span-6 h-full flex items-center justify-center border border-[#1E293B] bg-[#0A172A]/50 p-4">
+      <div className="col-span-1 md:col-span-7 h-full flex items-center justify-center border border-[#1E293B] bg-[#0A172A]/50 p-4">
         <span className="text-[#94A3B8]">Selecione um ativo para visualizar</span>
       </div>
     );
@@ -132,7 +132,7 @@ const ChartContainer = ({
   const changePrefix = quote.change >= 0 ? "+" : "";
 
   return (
-    <div className="col-span-1 md:col-span-6 h-full flex flex-col border border-[#1E293B] bg-[#0A172A]/50 p-4 relative">
+    <div className="col-span-1 md:col-span-7 h-full flex flex-col border border-[#1E293B] bg-[#0A172A]/50 p-4 relative">
       {/* Asset Header */}
       <div className="flex justify-between items-start mb-4">
         <div>
