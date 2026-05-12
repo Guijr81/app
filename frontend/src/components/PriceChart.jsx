@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useMemo } from "react";
+import { useEffect, useRef, useCallback, useMemo, useState } from "react";
 import { createChart } from "lightweight-charts";
 
 // Chart configuration for IQ Option style
@@ -162,12 +162,14 @@ export const PriceChart = ({ candles, loading }) => {
   );
 };
 
-// Live chart component (IQ Option style - smooth line)
+// Live chart component (IQ Option style - smooth line + neon tip)
 export const LiveChart = ({ liveData, currentPrice }) => {
   const chartContainerRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef(null);
   const isInitializedRef = useRef(false);
+  const [tipPos, setTipPos] = useState(null); // {x, y} for the neon dot overlay
+  const lastCommittedTimeRef = useRef(null);
 
   const handleResize = useCallback(() => {
     if (chartContainerRef.current && chartRef.current) {
@@ -227,11 +229,10 @@ export const LiveChart = ({ liveData, currentPrice }) => {
     };
   }, [handleResize]);
 
-  // Update data smoothly without recreating chart
+  // Update committed history when liveData changes (low frequency)
   useEffect(() => {
     if (!seriesRef.current || !liveData || liveData.length === 0) return;
 
-    // Sort data by time and remove duplicates
     const sortedData = [...liveData]
       .sort((a, b) => a.time - b.time)
       .filter((item, index, arr) => {
@@ -246,13 +247,36 @@ export const LiveChart = ({ liveData, currentPrice }) => {
 
     if (formattedData.length > 0) {
       seriesRef.current.setData(formattedData);
-      
-      // Keep chart scrolled to the right (latest data)
+      lastCommittedTimeRef.current = formattedData[formattedData.length - 1].time;
       if (chartRef.current) {
         chartRef.current.timeScale().scrollToRealTime();
       }
     }
   }, [liveData]);
+
+  // High-frequency (~30Hz) tip update: in-place series.update() + neon dot position
+  useEffect(() => {
+    if (!seriesRef.current || !chartRef.current || currentPrice == null) return;
+
+    const lastCommitted = lastCommittedTimeRef.current;
+    if (lastCommitted == null) return;
+
+    // Use the committed second; lightweight-charts requires monotonic non-decreasing time
+    seriesRef.current.update({ time: lastCommitted, value: currentPrice });
+
+    // Compute pixel coordinates for the neon tip
+    try {
+      const y = seriesRef.current.priceToCoordinate(currentPrice);
+      // Right edge is where the last point sits because we scrollToRealTime()
+      const container = chartContainerRef.current;
+      const rightX = container ? container.clientWidth - 8 : 0;
+      if (typeof y === "number" && !isNaN(y)) {
+        setTipPos({ x: rightX, y });
+      }
+    } catch (_) {
+      // ignore coordinate errors during initial mount
+    }
+  }, [currentPrice]);
 
   // Memoize current price display
   const priceDisplay = useMemo(() => {
@@ -275,6 +299,37 @@ export const LiveChart = ({ liveData, currentPrice }) => {
         </div>
       )}
       <div ref={chartContainerRef} className="w-full h-full" />
+
+      {/* Neon glowing dot at the line tip */}
+      {tipPos && (
+        <div
+          data-testid="live-chart-tip"
+          className="pointer-events-none absolute z-20"
+          style={{
+            left: `${tipPos.x - 7}px`,
+            top: `${tipPos.y - 7}px`,
+            width: "14px",
+            height: "14px",
+            transition: "top 90ms linear, left 90ms linear",
+          }}
+        >
+          <span
+            className="absolute inset-0 rounded-full animate-ping"
+            style={{
+              background: "rgba(72, 202, 228, 0.55)",
+              boxShadow: "0 0 18px rgba(72,202,228,0.85)",
+            }}
+          />
+          <span
+            className="absolute inset-[3px] rounded-full"
+            style={{
+              background: "#48CAE4",
+              boxShadow:
+                "0 0 8px rgba(72,202,228,1), 0 0 18px rgba(72,202,228,0.85), 0 0 30px rgba(34,211,238,0.7)",
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 };

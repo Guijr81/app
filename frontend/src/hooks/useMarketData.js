@@ -26,7 +26,8 @@ const BASE_PRICES = {
   "^GSPC": 5100,
 };
 
-const LIVE_UPDATE_INTERVAL_MS = 1000;
+const LIVE_UPDATE_INTERVAL_MS = 33; // ~30Hz for smooth motion
+const POINT_COMMIT_INTERVAL_MS = 500; // append a new history point every 500ms
 const QUOTE_UPDATE_INTERVAL_MS = 2000;
 const REAL_PRICE_POLL_INTERVAL_MS = 3000;
 const MAX_PRICE_HISTORY_POINTS = 200;
@@ -303,14 +304,20 @@ export const useBinarySettle = (token, onBalanceUpdate) => {
  * When a real backend quote arrives, the chart gradually drifts toward it
  * instead of jumping, which preserves the smooth IQ Option feel while still
  * reflecting the real market.
+ *
+ * Both the drift and the noise are scaled by the actual elapsed time so the
+ * behaviour is the same whether this function is called at 1Hz or 30Hz.
  */
 const generateSmoothPrice = (currentPrice, targetPrice, lastUpdateTime) => {
   const now = Date.now();
-  const timeDelta = (now - lastUpdateTime) / 1000;
+  const timeDelta = Math.max((now - lastUpdateTime) / 1000, 0.001);
   const volatility = currentPrice * SMOOTH_VOLATILITY;
   const noise = (Math.random() - 0.5) * volatility * Math.sqrt(timeDelta);
   const anchor = targetPrice ?? currentPrice;
-  const drift = (anchor - currentPrice) * PRICE_CONVERGENCE_FACTOR;
+  // 0.15 per second -> per-tick attenuation. Cap to avoid overshoot on big dt.
+  const driftPerSecond = PRICE_CONVERGENCE_FACTOR;
+  const driftFactor = 1 - Math.exp(-driftPerSecond * timeDelta);
+  const drift = (anchor - currentPrice) * driftFactor;
   return currentPrice + drift + noise;
 };
 
@@ -435,21 +442,31 @@ export const useLiveChart = (symbol, category, isLive, authToken) => {
       lastUpdateRef.current = Date.now();
     };
 
+    // addPricePoint runs at 30Hz: updates currentPrice immediately for the neon
+    // dot, and only mutates the priceHistory array at a slower commit cadence
+    // so React + lightweight-charts stay snappy.
+    let lastCommitTime = Date.now();
     const addPricePoint = (price) => {
-      const now = Date.now();
-      const newTime = Math.floor(now / 1000);
-      const lastEntry = priceHistoryRef.current[priceHistoryRef.current.length - 1];
-      const lastTime = lastEntry ? Math.floor(lastEntry.time / 1000) : -1;
+      setCurrentPrice(price);
 
-      if (lastTime !== newTime) {
-        const newPoint = { time: now, value: price };
+      const now = Date.now();
+      if (now - lastCommitTime < POINT_COMMIT_INTERVAL_MS) return;
+      lastCommitTime = now;
+
+      const newTimeSec = Math.floor(now / 1000);
+      const lastEntry = priceHistoryRef.current[priceHistoryRef.current.length - 1];
+      const lastTimeSec = lastEntry ? Math.floor(lastEntry.time / 1000) : -1;
+
+      if (lastTimeSec === newTimeSec && lastEntry) {
+        // Update the value of the last point in place to keep timeline monotonic
+        lastEntry.value = price;
+      } else {
         priceHistoryRef.current = [
           ...priceHistoryRef.current.slice(-MAX_PRICE_HISTORY_POINTS),
-          newPoint,
+          { time: now, value: price },
         ];
-        setLiveData([...priceHistoryRef.current]);
       }
-      setCurrentPrice(price);
+      setLiveData([...priceHistoryRef.current]);
     };
 
     // 1) Bootstrap immediately with fallback so chart renders without delay

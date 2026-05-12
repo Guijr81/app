@@ -7,11 +7,15 @@ import os
 import logging
 from pathlib import Path
 from pydantic import BaseModel
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 import uuid
 from datetime import datetime, timezone, timedelta
 import finnhub
 import bcrypt
+import re
+import html as html_lib
+import time as time_module
+import feedparser
 from jose import JWTError, jwt
 import random  # noqa: S311  used only for non-security mock market data
 
@@ -397,32 +401,63 @@ async def get_ws_token(user: Dict = Depends(get_current_user)):
     return {"token": FINNHUB_API_KEY, "url": "wss://ws.finnhub.io"}
 
 
-@api_router.get("/market/news")
-async def get_market_news(category: str = "general", limit: int = 12):
-    """Return latest market news headlines from Finnhub.
-    Public (no auth) so the news widget can render fast on the dashboard.
-    """
-    if not FINNHUB_API_KEY:
-        return {"news": []}
-    try:
-        items = finnhub_client.general_news(category, min_id=0) or []
-    except Exception as e:
-        logger.warning(f"Finnhub news fetch failed: {e}")
-        return {"news": []}
+INFOMONEY_FEED_URL = "https://www.infomoney.com.br/feed/"
+_news_cache: Dict[str, Any] = {"timestamp": 0, "items": []}
+_NEWS_CACHE_TTL = 300  # 5 minutes
 
-    news = []
-    for item in items[:limit]:
-        news.append({
-            "id": item.get("id"),
-            "headline": item.get("headline", ""),
-            "source": item.get("source", ""),
-            "url": item.get("url", ""),
-            "datetime": item.get("datetime", 0),
-            "summary": (item.get("summary", "") or "")[:240],
-            "image": item.get("image", ""),
-            "category": item.get("category", category),
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_html(raw: str) -> str:
+    """Strip HTML tags from an InfoMoney description and unescape entities."""
+    text = _HTML_TAG_RE.sub("", raw or "")
+    return html_lib.unescape(text).strip()
+
+
+def _fetch_infomoney_news(limit: int = 12) -> List[Dict[str, Any]]:
+    """Fetch and parse the InfoMoney RSS feed, returning normalized news items.
+    Uses a 5-minute in-memory cache to avoid hammering the feed.
+    """
+    now = time_module.time()
+    if (now - _news_cache["timestamp"]) < _NEWS_CACHE_TTL and _news_cache["items"]:
+        return _news_cache["items"][:limit]
+
+    try:
+        feed = feedparser.parse(INFOMONEY_FEED_URL)
+    except Exception as e:
+        logger.warning(f"InfoMoney fetch failed: {e}")
+        return _news_cache["items"][:limit]
+
+    items: List[Dict[str, Any]] = []
+    for idx, entry in enumerate(feed.entries[:limit]):
+        published_struct = entry.get("published_parsed") or entry.get("updated_parsed")
+        ts = int(time_module.mktime(published_struct)) if published_struct else 0
+        categories = [t.get("term", "") for t in entry.get("tags", []) if t.get("term")]
+        items.append({
+            "id": entry.get("id") or entry.get("link") or f"infomoney_{idx}",
+            "headline": _clean_html(entry.get("title", "")),
+            "source": "InfoMoney",
+            "url": entry.get("link", ""),
+            "datetime": ts,
+            "summary": _clean_html(entry.get("summary", ""))[:240],
+            "image": "",
+            "category": categories[0] if categories else "general",
+            "author": entry.get("author", ""),
         })
-    return {"news": news}
+
+    _news_cache["timestamp"] = now
+    _news_cache["items"] = items
+    return items
+
+
+@api_router.get("/market/news")
+async def get_market_news(limit: int = 12):
+    """Return latest market news from InfoMoney (PT-BR).
+    Public (no auth) so the news widget can render fast on the dashboard.
+    Cached for 5 minutes server-side.
+    """
+    news = _fetch_infomoney_news(limit=limit)
+    return {"news": news, "source": "InfoMoney"}
 
 # ====================== TRADING HELPERS ======================
 
